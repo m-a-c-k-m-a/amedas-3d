@@ -115,14 +115,13 @@
 
 
 <!-- クリック時に開く時系列グラフ＆公式リンク用ウィンドウ -->
-<div id="modal" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); background:rgba(15,23,42,0.96); border:1px solid #475569; border-radius:12px; padding:24px; z-index:100; width:92vw; max-width:1400px; box-shadow:0 10px 40px rgba(0,0,0,0.85); color:#fff;">
-  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-    <h2 id="m-title" style="font-size:48px; margin:0; color:#38bdf8;">観測所名</h2>
-    <button onclick="document.getElementById('modal').style.display='none'" style="background:#475569; padding:4px 10px;">✕ 閉じる</button>
+<div id="modal" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); background:rgba(15,23,42,0.96); border:1px solid #475569; border-radius:12px; padding:16px 20px; z-index:100; width:94vw; max-width:1400px; max-height:92vh; box-sizing:border-box; overflow-y:auto; box-shadow:0 10px 40px rgba(0,0,0,0.85); color:#fff;">
+  <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:6px;">
+    <h2 id="m-title" style="font-size:clamp(18px, 3vw, 44px); margin:0; color:#38bdf8; line-height:1.2;">観測所名</h2>
+    <button onclick="document.getElementById('modal').style.display='none'" style="background:#475569; padding:6px 12px; white-space:nowrap; flex-shrink:0;">✕ 閉じる</button>
   </div>
-  <p id="m-sub" style="font-size:24px; color:#cbd5e1; margin:0 0 10px;"></p>
-         <canvas id="chart" width="1920" height="940" style="width:100%; height:70vh; background:#0b1120; border-radius:8px; border:1px solid #1e293b;"></canvas>
-
+  <p id="m-sub" style="font-size:clamp(13px, 1.8vw, 22px); color:#cbd5e1; margin:0 0 8px;"></p>
+  <canvas id="chart" width="1920" height="940" style="width:100%; height:58vh; max-height:620px; background:#0b1120; border-radius:8px; border:1px solid #1e293b;"></canvas>
 
    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
     <span style="font-size:13px; color:#94a3b8;">棒：1時間降水量 / 線：積算降水量</span>
@@ -138,16 +137,15 @@
   <script>
     const c = document.getElementById('c'), ctx = c.getContext('2d'), tip = document.getElementById('tip');
     let W, H;
-    let cLon = 135.0, cLat = 35.2, yaw = 0, pitch = 1.0, zoom =92;
-    let table = null, pts = [], bars = [], geoPolys = [];
-    let mapStyle = 'dark';
+        // 画面の短辺サイズ(基準1080px)に応じたズーム補正倍率を返す
+    const getScale = () => Math.max(0.45, Math.min(1.5, Math.min(W, H) / 1080));
 
-    const resize = () => { W = c.width = innerWidth; H = c.height = innerHeight; };
-    addEventListener('resize', resize); resize();
+    let cLon = 135.0, cLat = 36.0, yaw = 0, pitch = 1.0, zoom = 100 * getScale();
 
     function flyTo(lon, lat, z) {
-      cLon = lon; cLat = lat; zoom = z;
+      cLon = lon; cLat = lat; zoom = z * getScale();
     }
+
 
     function resetView() {
       yaw = 0; pitch = 1.0; flyTo(135.0, 35.2, 92);
@@ -383,16 +381,19 @@ entry.img.onerror = () => { activeLoads--; pumpTiles(); };
 // iPad・スマホの指タッチ操作対応
 c.addEventListener('touchstart', e => {
   if (e.touches.length === 1) {
-    drag = true; btn = 0; lx = e.touches[0].clientX; ly = e.touches[0].clientY;
+    const t = e.touches.at(0);
+    drag = true; btn = 0; lx = t.clientX; ly = t.clientY;
     downX = lx; downY = ly;
   }
 }, { passive: true });
 c.addEventListener('touchmove', e => {
   if (drag && e.touches.length === 1) {
-    onmousemove({ clientX: e.touches[0].clientX, clientY: e.touches[0].clientY, shiftKey: false });
+    const t = e.touches.at(0);
+    onmousemove({ clientX: t.clientX, clientY: t.clientY, shiftKey: false });
   }
 }, { passive: true });
 c.addEventListener('touchend', () => { drag = false; });
+
 
 
     let drag = false, btn = 0, lx = 0, ly = 0;
