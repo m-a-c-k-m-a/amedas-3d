@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-  <meta charset="UTF-8">
+   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
   <title>積算降水量 3Dマップ</title>
 <link rel="icon" type="image/png" href="icon.png">
   <link rel="apple-touch-icon" href="icon.png">
@@ -9,8 +11,9 @@
     body { margin: 0; font-family: sans-serif; background: #0f172a; color: #fff; overflow: hidden; user-select: none; }
     canvas { display: block; width: 100vw; height: 100vh; cursor: grab; }
     canvas:active { cursor: grabbing; }
-    #info {
-      position: absolute; top: 150px; left: 15px; z-index: 10;
+      #info {
+      position: absolute; top: clamp(72px, 8.5vw, 130px); left: 15px; z-index: 10;
+      max-height: calc(100vh - 140px); overflow-y: auto;
       background: rgba(15,23,42,0.92); border: 1px solid #334155;
       padding: 14px; border-radius: 8px; max-width: 340px;
       box-shadow: 0 4px 12px rgba(0,0,0,0.4);
@@ -40,9 +43,10 @@
   </style>
 </head>
 <body>
-<div id="banner" style="position:absolute; top:15px; left:15px; z-index:20; background:rgba(15,23,42,0.92); border-left:6px solid #38bdf8; border-top:1px solid #334155; border-right:1px solid #334155; border-bottom:1px solid #334155; padding:10px 22px; border-radius:6px; box-shadow:0 4px 16px rgba(0,0,0,0.6); pointer-events:none;">
-  <div id="banner-title" style="font-size:48px; font-weight:bold; color:#ffffff; letter-spacing:0.04em; text-shadow:0 2px 4px rgba(0,0,0,0.8);">データ読み込み中...</div>
+<div id="banner" style="position:absolute; top:15px; left:15px; z-index:20; max-width:calc(100vw - 30px); box-sizing:border-box; background:rgba(15,23,42,0.92); border-left:6px solid #38bdf8; border-top:1px solid #334155; border-right:1px solid #334155; border-bottom:1px solid #334155; padding:8px 18px; border-radius:6px; box-shadow:0 4px 16px rgba(0,0,0,0.6); pointer-events:none;">
+  <div id="banner-title" style="font-size:clamp(18px, 4.2vw, 54px); white-space:nowrap; font-weight:bold; color:#ffffff; letter-spacing:0.03em; text-shadow:0 2px 4px rgba(0,0,0,0.8);">データ読み込み中...</div>
 </div>
+
 
   <div id="info">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:6px;">
@@ -376,6 +380,20 @@ entry.img.onerror = () => { activeLoads--; pumpTiles(); };
 
       requestAnimationFrame(draw);
     }
+// iPad・スマホの指タッチ操作対応
+c.addEventListener('touchstart', e => {
+  if (e.touches.length === 1) {
+    drag = true; btn = 0; lx = e.touches[0].clientX; ly = e.touches[0].clientY;
+    downX = lx; downY = ly;
+  }
+}, { passive: true });
+c.addEventListener('touchmove', e => {
+  if (drag && e.touches.length === 1) {
+    onmousemove({ clientX: e.touches[0].clientX, clientY: e.touches[0].clientY, shiftKey: false });
+  }
+}, { passive: true });
+c.addEventListener('touchend', () => { drag = false; });
+
 
     let drag = false, btn = 0, lx = 0, ly = 0;
     c.oncontextmenu = e => e.preventDefault();
