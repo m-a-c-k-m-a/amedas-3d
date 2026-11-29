@@ -1,0 +1,1172 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>積算降水量 3Dマップ</title>
+  <style>
+    body { margin: 0; font-family: sans-serif; background: #0f172a; color: #fff; overflow: hidden; user-select: none; }
+    canvas { display: block; width: 100vw; height: 100vh; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+    #info {
+      position: absolute; top: 150px; left: 15px; z-index: 10;
+      background: rgba(15,23,42,0.92); border: 1px solid #334155;
+      padding: 14px; border-radius: 8px; max-width: 340px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    }
+    #info.light { background: rgba(255,255,255,0.94); color: #1e293b; border-color: #cbd5e1; }
+    h1 { font-size: 15px; margin: 0 0 6px; color: #38bdf8; }
+    #info.light h1 { color: #0284c7; }
+    p { font-size: 12px; margin: 4px 0; color: #cbd5e1; }
+    #info.light p { color: #475569; }
+    .row { display: flex; align-items: center; gap: 6px; margin: 6px 0; flex-wrap: wrap; font-size: 12px; }
+    select, button {
+      padding: 4px 8px; font-size: 12px; border-radius: 4px; border: 1px solid #475569;
+      background: #1e293b; color: #fff; cursor: pointer;
+    }
+    #info.light select, #info.light button.sub { background: #f1f5f9; color: #1e293b; border-color: #cbd5e1; }
+    button.primary { background: #0284c7; border-color: #0284c7; color: #fff; }
+    button.primary:hover { background: #0369a1; }
+    .region-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 6px 0; }
+    .region-grid button { padding: 4px 2px; font-size: 11px; text-align: center; }
+    .legend { display: flex; gap: 6px; margin: 8px 0; font-size: 11px; flex-wrap: wrap; }
+    .dot { width: 10px; height: 10px; display: inline-block; border-radius: 2px; margin-right: 3px; vertical-align: middle; }
+    #tip {
+      position: absolute; pointer-events: none; display: none; z-index: 20;
+      background: rgba(15,23,42,0.92); color: #fff; padding: 6px 10px;
+      border-radius: 4px; font-size: 12px; border: 1px solid #475569;
+    }
+  </style>
+</head>
+<body>
+<div id="banner" style="position:absolute; top:15px; left:15px; z-index:20; background:rgba(15,23,42,0.92); border-left:6px solid #38bdf8; border-top:1px solid #334155; border-right:1px solid #334155; border-bottom:1px solid #334155; padding:10px 22px; border-radius:6px; box-shadow:0 4px 16px rgba(0,0,0,0.6); pointer-events:none;">
+  <div id="banner-title" style="font-size:48px; font-weight:bold; color:#ffffff; letter-spacing:0.04em; text-shadow:0 2px 4px rgba(0,0,0,0.8);">データ読み込み中...</div>
+</div>
+
+  <div id="info">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:6px;">
+      <h1 style="margin:0;">積算降水量 3Dマップ</h1>
+      <button onclick="const b=document.getElementById('info-body'); const hide=b.style.display!=='none'; b.style.display=hide?'none':'block'; this.innerText=hide?'＋ 展開':'－ 縮小';" style="background:#334155; padding:3px 8px; font-size:11px; margin:0;">－ 縮小</button>
+    </div>
+  <div id="info-body">
+    <p id="time">データ取得中...</p>
+<div class="row">
+      <button class="primary" onclick="demo()">テスト大雨表示</button>
+      <button class="sub" onclick="load()">再取得</button>
+    </div>
+
+    <div class="row">
+      <label>期間:</label>
+      <select id="spanSel" onchange="load()">
+        <option value="24" selected>24時間</option>
+        <option value="48">48時間</option>
+        <option value="72">72時間</option>
+      </select>
+</div>
+<div class="row">
+           <label>基準:</label>
+      <button class="sub" onclick="stepHour(1)" title="1時間前へ" style="padding:4px 7px;">◀</button>
+      <select id="baseHourSel" onchange="load()"></select>
+      <button class="sub" onclick="stepHour(-1)" title="1時間後へ" style="padding:4px 7px;">▶</button>
+
+    </div>
+    <div class="row">
+      <label>地図:</label>
+      <select id="mapStyleSel" onchange="changeStyle()">
+        <option value="dark" selected>ダーク（県境線）</option>
+        <option value="pale">地理院・淡色地図</option>
+        <option value="std">地理院・標準地図</option>
+        
+      </select>
+    </div>
+        <div class="row">
+      <label style="cursor:pointer;"><input type="checkbox" id="lockRot" checked> 回転固定</label>
+          </div>
+
+    <p style="margin-top:6px; font-weight:bold;">地域拡大:</p>
+    <div class="region-grid">
+ <button class="sub" onclick="yaw=0; pitch=1.0; flyTo(135.0, 35.2, 92)" style="grid-column: span 3; padding: 7px; font-size: 13px; font-weight: bold;">全国</button>
+            <button class="sub" onclick="flyTo(142.5, 43.8, 360)">北海道</button>
+      <button class="sub" onclick="flyTo(140.5, 39.2, 350)">東北</button>
+      <button class="sub" onclick="flyTo(139.6, 36.0, 560)">関東</button>
+      <button class="sub" onclick="flyTo(137.5, 36.0, 500)">中部</button>
+      <button class="sub" onclick="flyTo(135.8, 34.7, 590)">近畿</button>
+      <button class="sub" onclick="flyTo(133.4, 34.6, 460)">中四国</button>
+      <button class="sub" onclick="flyTo(130.0, 31.4, 320)">九州・奄美</button>
+      <button class="sub" onclick="flyTo(127.0, 27.1, 280)">沖縄</button>
+    </div>
+</div>
+
+        <div class="legend" id="legendBox"></div>
+
+    <p style="font-size:10px; opacity:0.75; margin-top:6px;">出典：気象庁ホームページ / 国土地理院</p>
+  </div>
+    <div id="tip"></div>
+      <div id="save-map-box" style="position:fixed; bottom:20px; right:20px; z-index:20; background:rgba(15,23,42,0.9); border:1px solid #334155; padding:10px 14px; border-radius:8px; box-shadow:0 4px 12px rgba(0,0,0,0.5); display:flex; gap:8px;">
+    <button onclick="saveMapImg()" style="background:#059669; color:#fff; border:none; padding:8px 14px; border-radius:5px; font-size:13px; font-weight:bold; cursor:pointer; margin:0;">📷 画像保存</button>
+    <button id="rec-btn" onclick="recordTimelapse()" style="background:#7c3aed; color:#fff; border:none; padding:8px 14px; border-radius:5px; font-size:13px; font-weight:bold; cursor:pointer; margin:0;">🎬 動画保存</button>
+  </div>
+
+
+
+<!-- クリック時に開く時系列グラフ＆公式リンク用ウィンドウ -->
+<div id="modal" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); background:rgba(15,23,42,0.96); border:1px solid #475569; border-radius:12px; padding:24px; z-index:100; width:92vw; max-width:1400px; box-shadow:0 10px 40px rgba(0,0,0,0.85); color:#fff;">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+    <h2 id="m-title" style="font-size:48px; margin:0; color:#38bdf8;">観測所名</h2>
+    <button onclick="document.getElementById('modal').style.display='none'" style="background:#475569; padding:4px 10px;">✕ 閉じる</button>
+  </div>
+  <p id="m-sub" style="font-size:24px; color:#cbd5e1; margin:0 0 10px;"></p>
+         <canvas id="chart" width="1920" height="940" style="width:100%; height:70vh; background:#0b1120; border-radius:8px; border:1px solid #1e293b;"></canvas>
+
+
+   <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
+    <span style="font-size:13px; color:#94a3b8;">棒：1時間降水量 / 線：積算降水量</span>
+    <div style="display:flex; gap:8px;">
+      <button onclick="saveChartImg()" style="background:#059669; color:#fff; border:none; padding:6px 12px; border-radius:4px; font-size:12px; font-weight:bold; cursor:pointer;">📷 グラフを画像保存</button>
+      <a id="jma-link" href="#" target="_blank" rel="noopener" style="background:#0284c7; color:#fff; text-decoration:none; padding:6px 12px; border-radius:4px; font-size:12px; font-weight:bold;">気象庁アメダス公式ページを開く ↗</a>
+    </div>
+  </div>
+
+</div>
+  <canvas id="c"></canvas>
+
+  <script>
+    const c = document.getElementById('c'), ctx = c.getContext('2d'), tip = document.getElementById('tip');
+    let W, H;
+    let cLon = 135.0, cLat = 35.2, yaw = 0, pitch = 1.0, zoom =92;
+    let table = null, pts = [], bars = [], geoPolys = [];
+    let mapStyle = 'dark';
+
+    const resize = () => { W = c.width = innerWidth; H = c.height = innerHeight; };
+    addEventListener('resize', resize); resize();
+
+    function flyTo(lon, lat, z) {
+      cLon = lon; cLat = lat; zoom = z;
+    }
+
+    function resetView() {
+      yaw = 0; pitch = 1.0; flyTo(135.0, 35.2, 92);
+    }
+
+        function changeStyle() {
+      mapStyle = document.getElementById('mapStyleSel').value;
+      const info = document.getElementById('info');
+      if (mapStyle === 'pale' || mapStyle === 'std') info.classList.add('light');
+      else info.classList.remove('light');
+
+      // ダーク地図の時だけ右下保存ボタンを表示し、地理院地図の時は隠す
+      const saveBox = document.getElementById('save-map-box');
+      if (saveBox) saveBox.style.display = (mapStyle === 'dark') ? 'block' : 'none';
+    }
+
+
+    function proj(lon, lat, mm = 0) {
+  yaw = 0; 
+      const cosLat = Math.cos(cLat * Math.PI / 180);
+      const x0 = (lon - cLon) * cosLat;
+      const y0 = -(lat - cLat);
+      const z0 = mm * 0.015;
+      const x1 = x0 * Math.cos(yaw) - y0 * Math.sin(yaw);
+      const y1 = x0 * Math.sin(yaw) + y0 * Math.cos(yaw);
+      return {
+        x: W / 2 + x1 * zoom,
+        y: H / 2 + (y1 * Math.cos(pitch) - z0 * Math.sin(pitch)) * zoom,
+        d: y1
+      };
+    }
+
+// ★色設定のマスター（ここを変えるだけで画面・3D棒・保存画像・動画のすべてが一括で変わります）
+const RAIN_LEVELS = [
+  { min: 400, color: '#a855f7', label: '400mm〜' },
+  { min: 300, color: '#ff2a2a', label: '300mm〜' },
+  { min: 200, color: '#f571b3', label: '200mm〜' },
+  { min: 150, color: '#ff8c00', label: '150mm〜' },
+  { min: 100, color: '#ffd700', label: '100mm〜' },
+  { min: 50,  color: '#22c55e', label: '50mm〜' },
+  { min: 1,   color: '#00bfff', label: '1mm〜' }
+];
+
+
+
+function col(r) {
+  const found = RAIN_LEVELS.find(lv => r >= lv.min);
+  return found ? found.color : '#00bfff';
+}
+
+
+    // 地理院タイル管理（同時読み込み制限付き）
+    const tileCache = new Map();
+    const tileQueue = [];
+    let activeLoads = 0;
+    const S = String.fromCharCode(47);
+
+    function getTile(style, z, x, y) {
+      const key = style + '_' + z + '_' + x + '_' + y;
+      if (tileCache.has(key)) return tileCache.get(key);
+      const ext = style === 'seamlessphoto' ? 'jpg' : 'png';
+     const url = ['https:', '', 'cyberjapandata.gsi.go.jp', 'xyz', style, z, x, y + '.' + ext].join(S);
+
+const entry = { img: new Image(), loaded: false, queued: true };
+entry.img.onload = () => { entry.loaded = true; activeLoads--; pumpTiles(); };
+entry.img.onerror = () => { activeLoads--; pumpTiles(); };
+
+      tileCache.set(key, entry);
+      tileQueue.push({ entry, url });
+      pumpTiles();
+      return entry;
+    }
+
+    function pumpTiles() {
+      while (activeLoads < 4 && tileQueue.length > 0) {
+        const item = tileQueue.shift();
+        activeLoads++;
+        item.entry.img.src = item.url;
+      }
+    }
+
+    const lon2x = (lon, z) => Math.floor((lon + 180) / 360 * Math.pow(2, z));
+    const lat2y = (lat, z) => Math.floor((1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * Math.pow(2, z));
+    const x2lon = (x, z) => x / Math.pow(2, z) * 360 - 180;
+    const y2lat = (y, z) => { const n = Math.PI - 2 * Math.PI * y / Math.pow(2, z); return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))); };
+
+    function drawTexturedQuad(img, p0, p1, p2, p3) {
+      const w = img.width, h = img.height;
+      ctx.save();
+      ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.closePath(); ctx.clip();
+      ctx.setTransform((p1.x - p0.x) / w, (p1.y - p0.y) / w, (p2.x - p1.x) / h, (p2.y - p1.y) / h, p0.x, p0.y);
+      ctx.drawImage(img, 0, 0);
+      ctx.restore();
+
+      ctx.save();
+      ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p2.x, p2.y); ctx.lineTo(p3.x, p3.y); ctx.closePath(); ctx.clip();
+      ctx.setTransform((p2.x - p3.x) / w, (p2.y - p3.y) / w, (p3.x - p0.x) / h, (p3.y - p0.y) / h, p0.x, p0.y);
+      ctx.drawImage(img, 0, 0);
+      ctx.restore();
+    }
+
+    function draw() {
+      const isLight = (mapStyle === 'pale' || mapStyle === 'std');
+      ctx.fillStyle = isLight ? '#e2e8f0' : '#0f172a';
+      ctx.fillRect(0, 0, W, H);
+
+      if (mapStyle === 'dark') {
+        ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+        for (let lon = 122; lon <= 148; lon += 2) {
+          const p1 = proj(lon, 24), p2 = proj(lon, 46);
+          ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+        }
+        for (let lat = 24; lat <= 46; lat += 2) {
+          const p1 = proj(122, lat), p2 = proj(148, lat);
+          ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+        }
+        if (geoPolys.length > 0) {
+          ctx.fillStyle = '#1e293b';
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 0.8;
+          for (const ring of geoPolys) {
+            ctx.beginPath();
+            for (let i = 0; i < ring.length; i++) {
+              const coord = ring.at(i);
+              const p = proj(coord.at(0), coord.at(1), 0);
+              if (i === 0) ctx.moveTo(p.x, p.y);
+              else ctx.lineTo(p.x, p.y);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+      } else {
+        const tz = zoom > 220 ? 8 : zoom > 110 ? 7 : 6;
+        const spanLon = (W / zoom) * 0.85;
+        const spanLat = (H / zoom) * 0.85;
+        const xMin = Math.max(0, lon2x(cLon - spanLon, tz) - 1);
+        const xMax = Math.min(Math.pow(2, tz) - 1, lon2x(cLon + spanLon, tz) + 1);
+        const yMin = Math.max(0, lat2y(cLat + spanLat, tz) - 1);
+        const yMax = Math.min(Math.pow(2, tz) - 1, lat2y(cLat - spanLat, tz) + 1);
+
+        for (let tx = xMin; tx <= xMax; tx++) {
+          for (let ty = yMin; ty <= yMax; ty++) {
+            const tile = getTile(mapStyle, tz, tx, ty);
+            if (tile && tile.loaded) {
+              const wLon = x2lon(tx, tz), eLon = x2lon(tx + 1, tz);
+              const nLat = y2lat(ty, tz), sLat = y2lat(ty + 1, tz);
+              const p0 = proj(wLon, nLat), p1 = proj(eLon, nLat), p2 = proj(eLon, sLat), p3 = proj(wLon, sLat);
+              drawTexturedQuad(tile.img, p0, p1, p2, p3);
+            }
+          }
+        }
+      }
+
+      if (table) {
+        ctx.fillStyle = isLight ? 'rgba(71,85,105,0.45)' : '#475569';
+        for (const v of Object.values(table)) {
+          const p = proj(v.lon.at(0) + v.lon.at(1) / 60, v.lat.at(0) + v.lat.at(1) / 60);
+          ctx.fillRect(p.x - 1, p.y - 1, 2, 2);
+        }
+      }
+
+         // 3D角柱（四角柱）の描画処理
+      bars = pts.map(p => {
+        const b = proj(p.lon, p.lat, 0);
+        // 1mmでも立体的に見えるよう最小高さ(8mm分)を下駄履きさせる
+        const hMm = p.rain > 0 ? p.rain + 8 : 0;
+        const t = proj(p.lon, p.lat, hMm);
+        return { ...p, b, t };
+      }).sort((a, b) => a.b.d - b.b.d);
+
+      // 角柱の太さ（半分の幅：ここを大きくすると太くなります）
+      const halfW = Math.max(3.4, Math.min(10, zoom * 0.2));
+      const tilt = Math.cos(pitch); // 傾きに応じた奥行き比率
+
+      // 色を少し明るく/暗くする補助関数
+      const shade = (hex, amt) => {
+        const n = parseInt(hex.slice(1), 16);
+        const r = Math.min(255, Math.max(0, (n >> 16) + amt));
+        const g = Math.min(255, Math.max(0, ((n >> 8) & 255) + amt));
+        const b = Math.min(255, Math.max(0, (n & 255) + amt));
+        return 'rgb(' + r + ',' + g + ',' + b + ')';
+      };
+
+      const poly = (ptsList, fill) => {
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ptsList.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      };
+
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)'; // 角柱の輪郭線
+      ctx.lineWidth = 1;
+
+      for (const bar of bars) {
+        const cBase = col(bar.rain);
+        const bx = bar.b.x, by = bar.b.y;
+        const tx = bar.t.x, ty = bar.t.y;
+        const dx = halfW;
+        const dy = halfW * tilt * 0.7;
+
+        // 1. 正面（手前の面：標準色）
+        poly([
+          { x: bx - dx, y: by },
+          { x: bx + dx, y: by },
+          { x: tx + dx, y: ty },
+          { x: tx - dx, y: ty }
+        ], cBase);
+
+        // 2. 右側面（影になる面：少し暗くする）
+        poly([
+          { x: bx + dx, y: by },
+          { x: bx + dx + dy, y: by - dy },
+          { x: tx + dx + dy, y: ty - dy },
+          { x: tx + dx, y: ty }
+        ], shade(cBase, -45));
+
+        // 3. 天面（一番上の面：光を当てて少し明るくする）
+        poly([
+          { x: tx - dx, y: ty },
+          { x: tx + dx, y: ty },
+          { x: tx + dx + dy, y: ty - dy },
+          { x: tx - dx + dy, y: ty - dy }
+        ], shade(cBase, 35));
+      }
+
+
+      requestAnimationFrame(draw);
+    }
+
+    let drag = false, btn = 0, lx = 0, ly = 0;
+    c.oncontextmenu = e => e.preventDefault();
+    c.onmousedown = e => { drag = true; btn = e.button; lx = e.clientX; ly = e.clientY; };
+    onmouseup = () => drag = false;
+    onmousemove = e => {
+      if (drag) {
+        const dx = e.clientX - lx, dy = e.clientY - ly; lx = e.clientX; ly = e.clientY;
+        const locked = document.getElementById('lockRot').checked;
+        if (locked || btn === 2 || e.shiftKey) {
+          const cosLat = Math.cos(cLat * Math.PI / 180);
+          const dScreenX = dx / zoom;
+          const dScreenY = dy / (zoom * Math.cos(pitch));
+          const dLon = (dScreenX * Math.cos(yaw) + dScreenY * Math.sin(yaw)) / cosLat;
+          const dLat = (-dScreenX * Math.sin(yaw) + dScreenY * Math.cos(yaw));
+          cLon -= dLon;
+          cLat += dLat;
+        } else {
+          yaw += dx * 0.007;
+          pitch = Math.max(0.15, Math.min(1.4, pitch + dy * 0.007));
+        }
+        return;
+      }
+            // 棒の根元(b.b)から先端(b.t)までの線分との距離で判定する
+      const hit = bars.slice().reverse().find(b => {
+        const vx = b.t.x - b.b.x, vy = b.t.y - b.b.y;
+        const len2 = vx * vx + vy * vy;
+        const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((e.clientX - b.b.x) * vx + (e.clientY - b.b.y) * vy) / len2));
+        const px = b.b.x + t * vx, py = b.b.y + t * vy;
+        return Math.hypot(e.clientX - px, e.clientY - py) < 10;
+      });
+
+      tip.style.display = hit ? 'block' : 'none';
+      if (hit) {
+        const span = document.getElementById('spanSel').value;
+        tip.style.left = (e.clientX + 12) + 'px';
+        tip.style.top = (e.clientY + 12) + 'px';
+        tip.innerHTML = '<b>' + hit.name + '</b><br>' + span + '時間降水量: <b>' + hit.rain.toFixed(1) + ' mm</b>';
+      }
+    };
+    c.addEventListener('wheel', e => {
+      e.preventDefault();
+      zoom = Math.max(25, Math.min(600, zoom * (e.deltaY < 0 ? 1.15 : 0.87)));
+    }, { passive: false });
+
+    const BASE = ['https:', '', 'www.jma.go.jp', 'bosai', 'amedas', ''].join(S);
+    let latestDt = null;
+
+    function buildHourOptions(dt) {
+      const sel = document.getElementById('baseHourSel');
+      const curVal = sel.value;
+      sel.innerHTML = '<option value="latest">現在（最新）</option>';
+      const base = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), dt.getHours(), 0, 0);
+      for (let i = 0; i < 24; i++) {
+        const t = new Date(base.getTime() - i * 3600000);
+        const p = n => String(n).padStart(2, '0');
+        const label = (t.getMonth() + 1) + S + t.getDate() + ' ' + p(t.getHours()) + ':00まで';
+        const opt = document.createElement('option');
+        opt.value = t.toISOString();
+        opt.textContent = label;
+        sel.appendChild(opt);
+      }
+      if (curVal) sel.value = curVal;
+    }
+
+    const fmtYmd = d => {
+      const p = n => String(n).padStart(2, '0');
+      return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + p(d.getHours()) + p(Math.floor(d.getMinutes() / 10) * 10) + '00';
+    };
+
+    async function loadGeoJson() {
+      try {
+        const url = ['https:', '', 'raw.githubusercontent.com', 'dataofjapan', 'land', 'master', 'japan.geojson'].join(S);
+        const res = await fetch(url);
+        const geo = await res.json();
+        const polys = [];
+        for (const f of geo.features) {
+          if (!f.geometry) continue;
+          if (f.geometry.type === 'Polygon') polys.push(f.geometry.coordinates.at(0));
+          else if (f.geometry.type === 'MultiPolygon') {
+            for (const poly of f.geometry.coordinates) polys.push(poly.at(0));
+          }
+        }
+        geoPolys = polys;
+      } catch (e) { console.warn('GeoJSON load skipped:', e); }
+    }
+
+            async function load() {
+      const el = document.getElementById('time');
+      el.innerText = '気象庁からデータ取得中...';
+      try {
+        const S = String.fromCharCode(47);
+        const BASE = ['https:', '', 'www.jma.go.jp', 'bosai', 'amedas', ''].join(S);
+
+        // 1. 最新時刻の取得と基準プルダウンの生成
+        const timeRes = await fetch(BASE + 'data' + S + 'latest_time.txt?t=' + Date.now());
+        const latestDt = new Date((await timeRes.text()).trim());
+
+        const baseSel = document.getElementById('baseTime') || document.getElementById('base') || document.querySelectorAll('#info select').item(1);
+        if (baseSel && baseSel.options.length <= 2) {
+          if (baseSel.options.length === 0) {
+            baseSel.innerHTML = '<option value="latest">現在（最新）</option>';
+          }
+          const p = n => String(n).padStart(2, '0');
+          for (let h = 0; h < 24; h++) {
+            const d = new Date(latestDt.getTime() - h * 3600000);
+            d.setMinutes(0, 0, 0);
+            if (d > latestDt) continue;
+            const opt = document.createElement('option');
+            opt.value = d.getTime();
+            opt.text = p(d.getDate()) + '日 ' + p(d.getHours()) + ':00まで';
+            baseSel.appendChild(opt);
+          }
+        }
+
+        // 2. 選択された基準時刻と期間(24/48/72h)を決定
+        const targetDt = (baseSel && baseSel.value !== 'latest') ? new Date(Number(baseSel.value)) : latestDt;
+        const spanHours = Number(document.getElementById('spanSel')?.value || 24);
+        const steps = spanHours / 24;
+
+        const p = n => String(n).padStart(2, '0');
+        const fmtYmd = d => d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + p(d.getHours()) + p(Math.floor(d.getMinutes() / 10) * 10) + '00';
+
+        // 3. 観測所テーブルと必要な時間分のJSONを並列取得
+        const promises = [
+          table ? Promise.resolve(table) : fetch(BASE + 'const' + S + 'amedastable.json').then(r => r.json())
+        ];
+        for (let i = 0; i < steps; i++) {
+          const d = new Date(targetDt.getTime() - i * 24 * 3600000);
+          promises.push(fetch(BASE + 'data' + S + 'map' + S + fmtYmd(d) + '.json').then(r => r.ok ? r.json() : {}));
+        }
+
+        const results = await Promise.all(promises);
+        table = results.at(0);
+        const maps = results.slice(1);
+
+        // 4. 観測所ごとに積算降水量を合算
+        pts = [];
+        for (const [id, v] of Object.entries(table)) {
+          let total = 0;
+          for (const m of maps) {
+            const val = m[id]?.precipitation24h?.at(0);
+            if (val !== null && val !== undefined) total += val;
+          }
+          if (total > 0) {
+            pts.push({
+              id: id,
+              name: v.kjName,
+              rain: Math.round(total * 10) / 10,
+              lon: v.lon.at(0) + v.lon.at(1) / 60,
+              lat: v.lat.at(0) + v.lat.at(1) / 60
+            });
+          }
+        }
+
+         const bDay = targetDt.getDate();
+        const bHour = String(targetDt.getHours()).padStart(2, '0');
+        const bMin = String(Math.floor(targetDt.getMinutes() / 10) * 10).padStart(2, '0');
+        const timeStr = (baseSel && baseSel.value !== 'latest') ? (bDay + '日' + bHour + '時') : (bDay + '日' + bHour + '時' + bMin + '分');
+        document.getElementById('banner-title').innerText = timeStr + 'までの' + spanHours + '時間積算降水量';
+        el.innerText = '観測地点: ' + pts.length + 'ヶ所';
+
+      } catch (e) {
+        el.innerHTML = '<span style="color:#f87171;">エラー: ' + e.message + '</span>';
+        console.error(e);
+      }
+    }
+
+
+        // 2. 選択された基準時刻と期間(24/48/72h)を決定
+
+    function demo() {
+           pts = table ? Object.entries(table).filter(() => Math.random() > 0.72).map(([id, v]) => ({
+        id: id,
+        name: v.kjName + '(テスト)',
+        rain: Math.floor(Math.random() * 430) + 1,
+        lon: v.lon.at(0) + v.lon.at(1) / 60,
+        lat: v.lat.at(0) + v.lat.at(1) / 60
+      })) : [];
+
+      document.getElementById('time').innerText = '【テスト大雨モード表示中】';
+    }
+
+    loadGeoJson();
+// ドラッグとクリックを区別するための記録
+let downX = 0, downY = 0;
+c.addEventListener('mousedown', e => { downX = e.clientX; downY = e.clientY; });
+
+c.addEventListener('click', e => {
+  // ドラッグ操作（5px以上動かした時）はクリック扱いしない
+  if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;
+
+  // クリック位置にある棒を探す（棒全体で判定）
+  const hit = bars.slice().reverse().find(b => {
+    const vx = b.t.x - b.b.x, vy = b.t.y - b.b.y;
+    const len2 = vx * vx + vy * vy;
+    const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((e.clientX - b.b.x) * vx + (e.clientY - b.b.y) * vy) / len2));
+    return Math.hypot(e.clientX - (b.b.x + t * vx), e.clientY - (b.b.y + t * vy)) < 12;
+  });
+
+  if (hit) openStationChart(hit);
+});
+// 国土地理院の逆ジオコーディングAPI用の都道府県コード表
+const GSI_PREF = {
+  '01':'北海道','02':'青森県','03':'岩手県','04':'宮城県','05':'秋田県','06':'山形県','07':'福島県',
+  '08':'茨城県','09':'栃木県','10':'群馬県','11':'埼玉県','12':'千葉県','13':'東京都','14':'神奈川県',
+  '15':'新潟県','16':'富山県','17':'石川県','18':'福井県','19':'山梨県','20':'長野県','21':'岐阜県',
+  '22':'静岡県','23':'愛知県','24':'三重県','25':'滋賀県','26':'京都府','27':'大阪府','28':'兵庫県',
+  '29':'奈良県','30':'和歌山県','31':'鳥取県','32':'島根県','33':'岡山県','34':'広島県','35':'山口県',
+  '36':'徳島県','37':'香川県','38':'愛媛県','39':'高知県','40':'福岡県','41':'佐賀県','42':'長崎県',
+  '43':'熊本県','44':'大分県','45':'宮崎県','46':'鹿児島県','47':'沖縄県'
+};
+
+// 市区町村コード(JIS X 0402)から市区町村名を取得するためのキャッシュ
+const muniCache = new Map();
+
+async function getFullAddress(stId, lat, lon) {
+  const S = String.fromCharCode(47);
+  const info = table ? table[stId] : null;
+  const alt = (info && info.alt !== undefined) ? '（標高 ' + info.alt + 'm）' : '';
+
+  try {
+    // 1. 国土地理院の逆ジオコーディングAPIで自治体コード(muniCd)と町名(lv01Nm)を取得
+    const url = ['https:', '', 'mreversegeocoder.gsi.go.jp', 'reverse-geocoder', 'LonLatToAddress'].join(S) + '?lat=' + lat + '&lon=' + lon;
+    const res = await fetch(url);
+    const json = await res.json();
+    const results = json.results;
+    if (!results) return alt;
+
+    const muniCd = String(results.muniCd).padStart(5, '0');
+    const town = (results.lv01Nm && results.lv01Nm !== '－') ? results.lv01Nm : '';
+    const prefName = GSI_PREF[muniCd.slice(0, 2)] || '';
+
+    // 2. 国土地理院の自治体コード辞書(muni.js)から「仙台市宮城野区」などの市区町村名を取得
+        // 2. 国土地理院の自治体コード辞書(muni.js)を初回だけ丸ごと解析して全自治体をキャッシュ
+    if (muniCache.size === 0) {
+      const muniUrl = ['https:', '', 'maps.gsi.go.jp', 'js', 'muni.js'].join(S);
+      const mText = await (await fetch(muniUrl)).text();
+      // MUNI_ARRAY の全行から「コード」と「カンマ区切り値」をすべて抽出
+      const lineRegex = /MUNI_ARRAY\[['"]?(\d+)['"]?\]\s*=\s*['"]([^'"]+)['"]/g;
+      let match;
+      while ((match = lineRegex.exec(mText)) !== null) {
+        const code = String(match.at(1)).padStart(5, '0');
+        const parts = match.at(2).split(',');
+        const name = (parts.at(3) || '').replace(/\s+/g, ''); // 「飯山市」「仙台市 宮城野区」の空白を詰める
+        muniCache.set(code, name);
+      }
+    }
+    const muniName = muniCache.get(muniCd) || '';
+
+
+    const full = prefName + (muniName || '') + town;
+    return full ? '所在地: ' + full + alt : alt;
+  } catch (e) {
+    return alt;
+  }
+}
+
+async function openStationChart(station) {
+  const modal = document.getElementById('modal');
+  const titleEl = document.getElementById('m-title');
+  const subEl = document.getElementById('m-sub');
+  const linkEl = document.getElementById('jma-link');
+  const chartCanvas = document.getElementById('chart');
+  const cctx = chartCanvas.getContext('2d');
+
+  modal.style.display = 'block';
+  titleEl.innerText = station.name + ' の降水量推移';
+  subEl.innerText = '時系列データを読み込み中...';
+
+  // 気象庁アメダス公式ページのURLをセット
+  const S = String.fromCharCode(47);
+  const stId = station.id || '44132';
+  linkEl.href = ['https:', '', 'www.jma.go.jp', 'bosai', 'amedas', '#amdno=' + stId].join(S);
+
+  // キャンバス初期化
+  cctx.clearRect(0, 0, chartCanvas.width, chartCanvas.height);
+
+  try {
+    // 選択中の期間（24h / 48h / 72h）を取得（セレクトボックスがあればその値、なければ24）
+    const spanSel = document.getElementById('spanSel');
+    const hours = spanSel ? Number(spanSel.value) : 24;
+
+    // 基準時刻から1時間ごとのデータを遡って取得（気象庁の地点別時系列JSONを利用）
+    const base = ['https:', '', 'www.jma.go.jp', 'bosai', 'amedas', 'data', 'point', stId, ''].join(S);
+      const baseSel = document.getElementById('baseHourSel');
+    const timeRes = await fetch(['https:', '', 'www.jma.go.jp', 'bosai', 'amedas', 'data', 'latest_time.txt?t=' + Date.now()].join(S));
+    const realLatest = new Date((await timeRes.text()).trim());
+    const latestDt = (baseSel && baseSel.value !== 'latest') ? new Date(Number(baseSel.value)) : realLatest;
+
+    // 気象庁の地点別データは3時間ごとのブロック（00, 03, 06...）で格納されている
+    const p = n => String(n).padStart(2, '0');
+    const urls = new Set();
+    for (let h = 0; h <= hours; h += 3) {
+      const d = new Date(latestDt.getTime() - h * 3600000);
+      const blk = p(Math.floor(d.getHours() / 3) * 3);
+      const ymd = d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate());
+      urls.add(base + ymd + '_' + blk + '.json');
+    }
+
+    const resList = await Promise.all([...urls].map(u => fetch(u).then(r => r.ok ? r.json() : {}).catch(() => ({}))));
+    const merged = Object.assign({}, ...resList);
+
+    // 毎正時（00分）の1時間降水量を時系列順に抽出
+    const series = [];
+    for (let h = hours - 1; h >= 0; h--) {
+      const d = new Date(latestDt.getTime() - h * 3600000);
+      const key = d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + p(d.getHours()) + '0000';
+      const val = merged[key]?.precipitation1h?.at(0);
+            series.push({
+        label: d.getDate() + '日 ' + p(d.getHours()) + '時',
+        h1: (val !== null && val !== undefined) ? val : 0
+      });
+
+    }
+
+    // 積算値を計算
+    let acc = 0;
+    series.forEach(s => { acc += s.h1; s.acc = Math.round(acc * 10) / 10; });
+
+            const endDay = latestDt.getDate();
+    const endHour = String(latestDt.getHours()).padStart(2, '0');
+    titleEl.innerText = station.name + '（' + endDay + '日' + endHour + '時までの' + hours + '時間降水量）';
+           const locStr = await getFullAddress(stId, station.lat, station.lon);
+    subEl.innerText = (locStr ? locStr + '　｜　' : '') + '合計（積算降水量）: ' + acc.toFixed(1) + ' mm';
+
+    drawChart(cctx, chartCanvas.width, chartCanvas.height, series);
+
+  } catch (err) {
+    subEl.innerText = '時系列データの取得に失敗しました（公式ページから確認できます）';
+  }
+}
+
+function drawChart(ctx, w, h, series) {
+  const padL = 105, padR = 40, padT = 40, padB = 65;
+  const cw = w - padL - padR, ch = h - padT - padB;
+  const maxVal = Math.max(10, ...series.map(s => s.acc));
+
+  // 背景グリッドと目盛り
+  ctx.strokeStyle = '#1e293b'; ctx.fillStyle = '#cbd5e1'; ctx.font = '24px sans-serif'; ctx.lineWidth = 2;
+
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (ch * i / 4);
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+    ctx.fillText(Math.round(maxVal * (1 - i / 4)) + 'mm', 2, y + 3);
+  }
+
+  const stepX = cw / Math.max(1, series.length);
+
+  // 1時間降水量の棒グラフ（水色）
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
+  series.forEach((s, i) => {
+    const bh = (s.h1 / maxVal) * ch;
+    const x = padL + i * stepX + 1;
+    ctx.fillRect(x, padT + ch - bh, Math.max(2, stepX - 2), bh);
+  });
+
+  // 積算降水量の折れ線グラフ（オレンジ・黄色）
+  ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  series.forEach((s, i) => {
+    const x = padL + (i + 0.5) * stepX;
+    const y = padT + ch - (s.acc / maxVal) * ch;
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+    // X軸の日時ラベル（縦の補助線＋棒の中央にピタッと中央揃えで配置）
+  ctx.textAlign = 'center';
+  const interval = Math.ceil(series.length / 6);
+  series.forEach((s, i) => {
+    if (i % interval === 0) {
+      const cx = padL + (i + 0.5) * stepX;
+
+      // 縦の薄いグリッド線（棒の真ん中を通るガイド線）
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(cx, padT);
+      ctx.lineTo(cx, padT + ch);
+      ctx.stroke();
+
+      // 底辺の短い目盛り線
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, padT + ch);
+      ctx.lineTo(cx, padT + ch + 8);
+      ctx.stroke();
+
+      // 日時テキスト（目盛りの真下に中央揃え）
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText(s.label, cx, h - 18);
+    }
+  });
+  ctx.textAlign = 'left'; // 次の描画のために左揃えに戻す
+
+}
+// 1. マップ画面（クリーンな新規Canvasで描画して確実にPNG保存）
+function saveMapImg() {
+  // 地理院地図タイル選択時はブラウザのCORS制限がかかるため案内を表示
+  if (mapStyle !== 'dark') {
+    alert('地理院地図の表示中はブラウザの制限により直接保存できません。\n\n左上のパネルを「－ 縮小」で閉じたあと、キーボードの\n【 Win + Shift + S 】で画面キャプチャ保存をご利用ください。\n\n※「ダーク（県境線）」モードに切り替えれば、このボタンから直接PNG保存できます。');
+    return;
+  }
+
+  // 汚染フラグのない新規Canvasを作成して地図＋3D棒グラフを直接描画する
+  const out = document.createElement('canvas');
+  out.width = W;
+  out.height = H;
+  const octx = out.getContext('2d');
+
+  // 背景と緯度経度グリッド
+  octx.fillStyle = '#0f172a';
+  octx.fillRect(0, 0, W, H);
+  octx.strokeStyle = '#1e293b';
+  octx.lineWidth = 1;
+  for (let lon = 122; lon <= 148; lon += 2) {
+    const p1 = proj(lon, 24), p2 = proj(lon, 46);
+    octx.beginPath(); octx.moveTo(p1.x, p1.y); octx.lineTo(p2.x, p2.y); octx.stroke();
+  }
+  for (let lat = 24; lat <= 46; lat += 2) {
+    const p1 = proj(122, lat), p2 = proj(148, lat);
+    octx.beginPath(); octx.moveTo(p1.x, p1.y); octx.lineTo(p2.x, p2.y); octx.stroke();
+  }
+
+  // 都道府県境線（GeoJSON）
+  if (geoPolys.length > 0) {
+    octx.fillStyle = '#1e293b';
+    octx.strokeStyle = '#38bdf8';
+    octx.lineWidth = 0.8;
+    for (const ring of geoPolys) {
+      octx.beginPath();
+      for (let i = 0; i < ring.length; i++) {
+        const coord = ring.at(i);
+        const p = proj(coord.at(0), coord.at(1), 0);
+        if (i === 0) octx.moveTo(p.x, p.y);
+        else octx.lineTo(p.x, p.y);
+      }
+      octx.closePath();
+      octx.fill();
+      octx.stroke();
+    }
+  }
+
+  // アメダス観測所ドット
+  if (table) {
+    octx.fillStyle = '#475569';
+    for (const v of Object.values(table)) {
+      const p = proj(v.lon.at(0) + v.lon.at(1) / 60, v.lat.at(0) + v.lat.at(1) / 60);
+      octx.fillRect(p.x - 1, p.y - 1, 2, 2);
+    }
+  }
+
+  // 3D角柱の描画
+  const halfW = Math.max(3.4, Math.min(10, zoom * 0.2));
+  const tilt = Math.cos(pitch);
+  const shade = (hex, amt) => {
+    const n = parseInt(hex.slice(1), 16);
+    const r = Math.min(255, Math.max(0, (n >> 16) + amt));
+    const g = Math.min(255, Math.max(0, ((n >> 8) & 255) + amt));
+    const b = Math.min(255, Math.max(0, (n & 255) + amt));
+    return 'rgb(' + r + ',' + g + ',' + b + ')';
+  };
+  const poly = (ptsList, fill) => {
+    octx.fillStyle = fill;
+    octx.beginPath();
+    ptsList.forEach((pt, idx) => idx === 0 ? octx.moveTo(pt.x, pt.y) : octx.lineTo(pt.x, pt.y));
+    octx.closePath();
+    octx.fill();
+    octx.stroke();
+  };
+
+  octx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+  octx.lineWidth = 1;
+  for (const bar of bars) {
+    const cBase = col(bar.rain);
+    const bx = bar.b.x, by = bar.b.y, tx = bar.t.x, ty = bar.t.y;
+    const dx = halfW, dy = halfW * tilt * 0.7;
+    poly([{ x: bx - dx, y: by }, { x: bx + dx, y: by }, { x: tx + dx, y: ty }, { x: tx - dx, y: ty }], cBase);
+    poly([{ x: bx + dx, y: by }, { x: bx + dx + dy, y: by - dy }, { x: tx + dx + dy, y: ty - dy }, { x: tx + dx, y: ty }], shade(cBase, -45));
+    poly([{ x: tx - dx, y: ty }, { x: tx + dx, y: ty }, { x: tx + dx + dy, y: ty - dy }, { x: tx - dx + dy, y: ty - dy }], shade(cBase, 35));
+  }
+
+   // 左上の大きなタイトルテロップを合成
+  const titleText = document.getElementById('banner-title')?.innerText || '';
+  if (titleText) {
+    octx.font = 'bold 46px sans-serif';
+    const tw = octx.measureText(titleText).width;
+    octx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+    octx.fillRect(15, 15, tw + 48, 76);
+    octx.fillStyle = '#38bdf8';
+    octx.fillRect(15, 15, 6, 76);
+    octx.fillStyle = '#ffffff';
+    octx.fillText(titleText, 38, 68);
+  }
+
+  // 右下に凡例（7段階カラーバー）を合成
+  const items = RAIN_LEVELS.slice().reverse().map(lv => ({ c: lv.color, t: lv.label }));
+
+  const legW = 630, legH = 44;
+  const legX = 15, legY = 100;
+  octx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+  octx.fillRect(legX, legY, legW, legH);
+  octx.strokeStyle = '#334155';
+  octx.lineWidth = 1;
+  octx.strokeRect(legX, legY, legW, legH);
+
+  octx.font = 'bold 14px sans-serif';
+  items.forEach((it, idx) => {
+    const ix = legX + 14 + idx * 88;
+    const iy = legY + 15;
+    octx.fillStyle = it.c;
+    octx.fillRect(ix, iy, 14, 14);
+    octx.fillStyle = '#ffffff';
+    octx.fillText(it.t, ix + 19, iy + 12);
+  });
+
+  // 出典表記（凡例のすぐ下）
+  octx.font = '13px sans-serif';
+  octx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+  octx.fillText('出典：気象庁ホームページ / 国土地理院', W - 250, H - 14);
+
+
+  const a = document.createElement('a');
+  a.href = out.toDataURL('image/png');
+  a.download = (titleText || 'amedas_3d_map') + '.png';
+  a.click();
+}
+
+// 2. 折れ線グラフ（1920×1080 フルHD・確実にダウンロードできるtoBlob方式）
+function saveChartImg() {
+  try {
+    const chartCanvas = document.getElementById('chart');
+    const titleText = document.getElementById('m-title')?.innerText || '降水量推移';
+    const subText = document.getElementById('m-sub')?.innerText || '';
+
+    const out = document.createElement('canvas');
+    out.width = chartCanvas.width;
+    out.height = chartCanvas.height + 140;
+    const octx = out.getContext('2d');
+
+    // 背景とヘッダー文字を描画
+    octx.fillStyle = '#0f172a';
+    octx.fillRect(0, 0, out.width, out.height);
+
+    octx.fillStyle = '#38bdf8';
+    octx.font = 'bold 42px sans-serif';
+    octx.fillText(titleText, 36, 58);
+
+    octx.fillStyle = '#ffffff';
+    octx.font = 'bold 28px sans-serif';
+    octx.fillText(subText, 36, 108);
+
+    // グラフ本体を下に並べてコピー
+    octx.drawImage(chartCanvas, 0, 140);
+
+    // ファイル名に使えない記号を安全な文字に置換
+    const safeName = titleText.replace(/[\\/:*?"<>|]/g, '_') + '.png';
+
+    out.toBlob((blob) => {
+      if (!blob) {
+        alert('画像の生成に失敗しました。');
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = safeName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }, 'image/png');
+  } catch (e) {
+    alert('保存エラー: ' + e.message);
+    console.error(e);
+  }
+}
+// 基準プルダウンを1時間ずつ前後（コマ送り）させる関数
+function stepHour(delta) {
+  const sel = document.getElementById('baseHourSel');
+  if (!sel || sel.options.length === 0) return;
+  const nextIdx = Math.max(0, Math.min(sel.options.length - 1, sel.selectedIndex + delta));
+  if (nextIdx !== sel.selectedIndex) {
+    sel.selectedIndex = nextIdx;
+    load();
+  }
+}
+// キーボードの左右矢印キー（← / →）でも1時間ずつコマ送りする
+window.addEventListener('keydown', e => {
+  // プルダウン自体にフォーカスがある時はブラウザ標準の操作と重複しないようスキップ
+  if (document.activeElement && document.activeElement.tagName === 'SELECT') return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); stepHour(1); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); stepHour(-1); }
+});
+// 3. コマ送りタイムラプス動画を生成してダウンロードする関数
+let isRecording = false;
+
+async function recordTimelapse() {
+  if (isRecording) return;
+  const sel = document.getElementById('baseHourSel');
+  const btn = document.getElementById('rec-btn');
+  if (!sel || sel.options.length <= 1) return;
+
+  isRecording = true;
+  const origIdx = sel.selectedIndex;
+  const origText = btn.innerText;
+  btn.style.background = '#dc2626';
+
+  // 録画専用のクリーンなCanvasを用意（タイトルテロップ・凡例も合成する）
+  const recCanvas = document.createElement('canvas');
+  recCanvas.width = W;
+  recCanvas.height = H;
+  const rctx = recCanvas.getContext('2d');
+
+  // 現在の画面＋タイトル＋凡例を録画用Canvasに焼き込む描画関数
+  const renderFrameToRec = () => {
+    rctx.fillStyle = '#0f172a';
+    rctx.fillRect(0, 0, W, H);
+
+    // 経緯度グリッド
+    rctx.strokeStyle = '#1e293b';
+    rctx.lineWidth = 1;
+    for (let lon = 122; lon <= 148; lon += 2) {
+      const p1 = proj(lon, 24), p2 = proj(lon, 46);
+      rctx.beginPath(); rctx.moveTo(p1.x, p1.y); rctx.lineTo(p2.x, p2.y); rctx.stroke();
+    }
+    for (let lat = 24; lat <= 46; lat += 2) {
+      const p1 = proj(122, lat), p2 = proj(148, lat);
+      rctx.beginPath(); rctx.moveTo(p1.x, p1.y); rctx.lineTo(p2.x, p2.y); rctx.stroke();
+    }
+
+    // 県境線
+    if (geoPolys.length > 0) {
+      rctx.fillStyle = '#1e293b';
+      rctx.strokeStyle = '#38bdf8';
+      rctx.lineWidth = 0.8;
+      for (const ring of geoPolys) {
+        rctx.beginPath();
+        for (let i = 0; i < ring.length; i++) {
+          const coord = ring.at(i);
+          const p = proj(coord.at(0), coord.at(1), 0);
+          if (i === 0) rctx.moveTo(p.x, p.y);
+          else rctx.lineTo(p.x, p.y);
+        }
+        rctx.closePath();
+        rctx.fill();
+        rctx.stroke();
+      }
+    }
+
+    // 3D角柱
+    const currentBars = pts.map(p => {
+      const b = proj(p.lon, p.lat, 0);
+      const hMm = p.rain > 0 ? p.rain + 8 : 0;
+      const t = proj(p.lon, p.lat, hMm);
+      return { ...p, b, t };
+    }).sort((a, b) => a.b.d - b.b.d);
+
+    const halfW = Math.max(3.4, Math.min(10, zoom * 0.2));
+    const tilt = Math.cos(pitch);
+    const shade = (hex, amt) => {
+      const n = parseInt(hex.slice(1), 16);
+      const r = Math.min(255, Math.max(0, (n >> 16) + amt));
+      const g = Math.min(255, Math.max(0, ((n >> 8) & 255) + amt));
+      const b = Math.min(255, Math.max(0, (n & 255) + amt));
+      return 'rgb(' + r + ',' + g + ',' + b + ')';
+    };
+    const poly = (ptsList, fill) => {
+      rctx.fillStyle = fill;
+      rctx.beginPath();
+      ptsList.forEach((pt, idx) => idx === 0 ? rctx.moveTo(pt.x, pt.y) : rctx.lineTo(pt.x, pt.y));
+      rctx.closePath();
+      rctx.fill();
+      rctx.stroke();
+    };
+
+    rctx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+    rctx.lineWidth = 1;
+    for (const bar of currentBars) {
+      const cBase = col(bar.rain);
+      const bx = bar.b.x, by = bar.b.y, tx = bar.t.x, ty = bar.t.y;
+      const dx = halfW, dy = halfW * tilt * 0.7;
+      poly([{ x: bx - dx, y: by }, { x: bx + dx, y: by }, { x: tx + dx, y: ty }, { x: tx - dx, y: ty }], cBase);
+      poly([{ x: bx + dx, y: by }, { x: bx + dx + dy, y: by - dy }, { x: tx + dx + dy, y: ty - dy }, { x: tx + dx, y: ty }], shade(cBase, -45));
+      poly([{ x: tx - dx, y: ty }, { x: tx + dx, y: ty }, { x: tx + dx + dy, y: ty - dy }, { x: tx - dx + dy, y: ty - dy }], shade(cBase, 35));
+    }
+
+    // タイトルテロップ
+    const titleText = document.getElementById('banner-title')?.innerText || '';
+    if (titleText) {
+      rctx.font = 'bold 46px sans-serif';
+      const tw = rctx.measureText(titleText).width;
+      rctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+      rctx.fillRect(15, 15, tw + 48, 76);
+      rctx.fillStyle = '#38bdf8';
+      rctx.fillRect(15, 15, 6, 76);
+      rctx.fillStyle = '#ffffff';
+      rctx.fillText(titleText, 38, 68);
+    }
+    // 凡例（タイトル下に標準描画）
+    const items = RAIN_LEVELS.slice().reverse().map(lv => ({ c: lv.color, t: lv.label }));
+    const legW = 630, legH = 44, legX = 15, legY = 100;
+    rctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+    rctx.fillRect(legX, legY, legW, legH);
+    rctx.strokeStyle = '#334155';
+    rctx.lineWidth = 1;
+    rctx.strokeRect(legX, legY, legW, legH);
+    rctx.font = 'bold 14px sans-serif';
+    items.forEach((it, idx) => {
+      const ix = legX + 14 + idx * 88, iy = legY + 15;
+      rctx.fillStyle = it.c;
+      rctx.fillRect(ix, iy, 14, 14);
+      rctx.fillStyle = '#ffffff';
+      rctx.fillText(it.t, ix + 19, iy + 12);
+    });
+
+
+  
+
+    // 出典
+    rctx.font = '13px sans-serif';
+    rctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+    rctx.fillText('出典：気象庁ホームページ / 国土地理院', W - 250, H - 14);
+  };
+
+  try {
+    // MediaRecorder のセットアップ（高画質ビットレート指定）
+    const stream = recCanvas.captureStream(30);
+    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
+    const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8000000 });
+    const chunks = [];
+    recorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+
+    recorder.onstop = () => {
+      const blob = new Blob(chunks, { type: 'video/webm' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const span = document.getElementById('spanSel')?.value || '24';
+      a.download = 'amedas_3d_' + span + 'h_timelapse.webm';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+
+    recorder.start();
+
+    // 一番古い時刻（末尾）から最新時刻（0番目）まで順番にコマ送り録画
+    const totalSteps = sel.options.length;
+    for (let idx = totalSteps - 1; idx >= 0; idx--) {
+      btn.innerText = '⏺ 録画中 (' + (totalSteps - idx) + '/' + totalSteps + ')';
+      sel.selectedIndex = idx;
+      await load(); // 該当時刻の気象庁データを取得して画面更新
+
+      // 1コマあたり約0.35秒（約10フレーム分）録画して見やすいテンポにする
+      for (let f = 0; f < 2; f++) {
+        renderFrameToRec();
+        await new Promise(r => setTimeout(r, 35));
+      }
+    }
+
+    // 最後の最新コマは余韻として1秒間（約28フレーム）長めに残す
+    for (let f = 0; f < 28; f++) {
+      renderFrameToRec();
+      await new Promise(r => setTimeout(r, 35));
+    }
+
+    recorder.stop();
+  } catch (e) {
+    alert('動画生成エラー: ' + e.message);
+    console.error(e);
+  } finally {
+    // 元の時刻選択とボタン表示に戻す
+    sel.selectedIndex = origIdx;
+    await load();
+    btn.innerText = origText;
+    btn.style.background = '#7c3aed';
+    isRecording = false;
+  }
+}
+// 画面の凡例HTMLを自動生成
+const legEl = document.getElementById('legendBox');
+if (legEl) {
+  legEl.innerHTML = RAIN_LEVELS.slice().reverse()
+    .map(lv => '<span><i class="dot" style="background:' + lv.color + ';"></i>' + lv.label + '</span>')
+    .join('');
+}
+
+    draw();
+    load();
+  </script>
+</body>
+</html>
