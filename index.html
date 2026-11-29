@@ -135,16 +135,19 @@
   <canvas id="c"></canvas>
 
   <script>
-    const c = document.getElementById('c'), ctx = c.getContext('2d'), tip = document.getElementById('tip');
+        const c = document.getElementById('c'), ctx = c.getContext('2d'), tip = document.getElementById('tip');
     let W, H;
-        // 画面の短辺サイズ(基準1080px)に応じたズーム補正倍率を返す
-    const getScale = () => Math.max(0.45, Math.min(1.5, Math.min(W, H) / 1080));
-
+    const getScale = () => Math.max(0.45, Math.min(1.5, Math.min(innerWidth, innerHeight) / 1080));
     let cLon = 135.0, cLat = 36.0, yaw = 0, pitch = 1.0, zoom = 100 * getScale();
+    let table = null, pts = [], bars = [], geoPolys = [];
+    let mapStyle = 'dark';
 
     function flyTo(lon, lat, z) {
       cLon = lon; cLat = lat; zoom = z * getScale();
     }
+    const resize = () => { W = c.width = innerWidth; H = c.height = innerHeight; };
+    addEventListener('resize', resize); resize();
+
 
 
     function resetView() {
