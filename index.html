@@ -75,7 +75,7 @@
   <div id="banner-title" style="font-size:clamp(18px, 4.2vw, 54px); white-space:nowrap; font-weight:bold; color:#ffffff; letter-spacing:0.03em; text-shadow:0 2px 4px rgba(0,0,0,0.8);">データ読み込み中...</div>
 </div>
 
-<div id="legendBox" class="legend" style="position:fixed; top:clamp(85px, 7.8vw, 200px); bottom:auto; left:15px; z-index:20; background:rgba(15,23,42,0.9); border:1px solid #334155; padding:6px 14px; border-radius:6px; box-shadow:0 4px 12px rgba(0,0,0,0.5); display:flex; flex-wrap:wrap; gap:10px; font-size:12px; pointer-events:none;"></div>
+<div id="legendBox" class="legend" style="position:fixed; top:clamp(85px, 7.8vw, 125px); bottom:auto; left:15px; z-index:20; background:rgba(15,23,42,0.9); border:1px solid #334155; padding:6px 14px; border-radius:6px; box-shadow:0 4px 12px rgba(0,0,0,0.5); display:flex; flex-wrap:wrap; gap:10px; font-size:12px; pointer-events:none;"></div>
 
 
 
@@ -183,7 +183,7 @@
         const c = document.getElementById('c'), ctx = c.getContext('2d'), tip = document.getElementById('tip');
     let W, H;
     const getScale = () => Math.max(0.45, Math.min(1.5, Math.min(innerWidth, innerHeight) / 1080));
-    let cLon = 135.0, cLat = 36.0, yaw = 0, pitch = 1.0, zoom =90 * getScale();
+    let cLon = 135.0, cLat = 35.2, yaw = 0, pitch = 1.0, zoom =90 * getScale();
     let table = null, pts = [], bars = [], geoPolys = [];
     let mapStyle = 'dark';
 
