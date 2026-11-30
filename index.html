@@ -9,7 +9,8 @@
   <link rel="apple-touch-icon" href="icon.png">
   <style>
     body { margin: 0; font-family: sans-serif; background: #0f172a; color: #fff; overflow: hidden; user-select: none; }
-    canvas { display: block; width: 100vw; height: 100vh; cursor: grab; }
+    canvas { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
+
     canvas:active { cursor: grabbing; }
       #info {
       position: absolute; top: clamp(72px, 8.5vw, 130px); left: 15px; z-index: 10;
@@ -107,6 +108,15 @@
     <p style="font-size:10px; opacity:0.75; margin-top:6px;">出典：気象庁ホームページ / 国土地理院</p>
   </div>
     <div id="tip"></div>
+<!-- 画面右上の降水量トップ10ランキング -->
+<div id="rank-box" style="position:fixed; top:clamp(72px, 8.5vw, 130px); right:15px; z-index:15; background:rgba(15,23,42,0.92); border:1px solid #334155; border-radius:8px; padding:10px 12px; width:265px; max-width:45vw; box-shadow:0 4px 12px rgba(0,0,0,0.4); font-size:12px;">
+  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+    <span style="font-weight:bold; color:#38bdf8;">🏆 降水量 トップ10</span>
+    <button onclick="const b=document.getElementById('rank-list'); const hide=b.style.display!=='none'; b.style.display=hide?'none':'block'; this.innerText=hide?'＋':'－';" style="background:#334155; padding:2px 7px; font-size:11px; margin:0;">－</button>
+  </div>
+  <div id="rank-list" style="max-height:55vh; overflow-y:auto;"></div>
+</div>
+
       <div id="save-map-box" style="position:fixed; bottom:20px; right:20px; z-index:20; background:rgba(15,23,42,0.9); border:1px solid #334155; padding:10px 14px; border-radius:8px; box-shadow:0 4px 12px rgba(0,0,0,0.5); display:flex; gap:8px;">
     <button onclick="saveMapImg()" style="background:#059669; color:#fff; border:none; padding:8px 14px; border-radius:5px; font-size:13px; font-weight:bold; cursor:pointer; margin:0;">📷 画像保存</button>
     <button id="rec-btn" onclick="recordTimelapse()" style="background:#7c3aed; color:#fff; border:none; padding:8px 14px; border-radius:5px; font-size:13px; font-weight:bold; cursor:pointer; margin:0;">🎬 動画保存</button>
@@ -382,20 +392,47 @@ entry.img.onerror = () => { activeLoads--; pumpTiles(); };
       requestAnimationFrame(draw);
     }
 // iPad・スマホの指タッチ操作対応
+// iPad・スマホ対応（1本指ドラッグ移動 ＋ 2本指ピンチズーム ＋ タップでグラフ表示）
+let pinchDist = 0;
+
 c.addEventListener('touchstart', e => {
   if (e.touches.length === 1) {
     const t = e.touches.at(0);
-    drag = true; btn = 0; lx = t.clientX; ly = t.clientY;
-    downX = lx; downY = ly;
+    drag = true;
+    btn = 0;
+    lx = t.clientX;
+    ly = t.clientY;
+    downX = lx;
+    downY = ly;
+  } else if (e.touches.length === 2) {
+    drag = false;
+    const t0 = e.touches.at(0), t1 = e.touches.at(1);
+    pinchDist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
   }
-}, { passive: true });
+}, { passive: false });
+
 c.addEventListener('touchmove', e => {
+  e.preventDefault();
   if (drag && e.touches.length === 1) {
     const t = e.touches.at(0);
     onmousemove({ clientX: t.clientX, clientY: t.clientY, shiftKey: false });
+  } else if (e.touches.length === 2) {
+    const t0 = e.touches.at(0), t1 = e.touches.at(1);
+    const newDist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+    if (pinchDist > 0) {
+      zoom = Math.max(25, Math.min(800, zoom * (newDist / pinchDist)));
+    }
+    pinchDist = newDist;
   }
-}, { passive: true });
-c.addEventListener('touchend', () => { drag = false; });
+}, { passive: false });
+
+c.addEventListener('touchend', e => {
+  if (e.touches.length === 0) {
+    drag = false;
+    pinchDist = 0;
+  }
+});
+
 
 
 
@@ -484,6 +521,52 @@ c.addEventListener('touchend', () => { drag = false; });
         geoPolys = polys;
       } catch (e) { console.warn('GeoJSON load skipped:', e); }
     }
+// 現在の観測データ(pts)から降水量トップ10を生成して表示する関数
+const RANK_PREF = {
+  '11':'北海道','12':'北海道','13':'北海道','14':'北海道','15':'北海道','16':'北海道','17':'北海道',
+  '18':'北海道','19':'北海道','20':'北海道','21':'北海道','22':'北海道','23':'北海道','24':'北海道',
+  '31':'青森','32':'岩手','33':'秋田','34':'宮城','35':'山形','36':'福島',
+  '40':'茨城','41':'栃木','42':'群馬','43':'埼玉','44':'東京','45':'千葉','46':'神奈川',
+  '48':'長野','49':'山梨','50':'静岡','51':'愛知','52':'岐阜','53':'三重',
+  '54':'新潟','55':'富山','56':'石川','57':'福井',
+  '60':'滋賀','61':'京都','62':'大阪','63':'兵庫','64':'奈良','65':'和歌山',
+  '66':'岡山','67':'広島','68':'島根','69':'鳥取','71':'徳島','72':'香川','73':'愛媛','74':'高知',
+  '81':'山口','82':'福岡','83':'大分','84':'長崎','85':'佐賀','86':'熊本','87':'宮崎','88':'鹿児島',
+  '91':'沖縄','92':'沖縄','93':'沖縄','94':'沖縄'
+};
+
+function updateRanking() {
+  const listEl = document.getElementById('rank-list');
+  if (!listEl) return;
+
+  const top10 = pts.slice().sort((a, b) => b.rain - a.rain).slice(0, 10);
+
+  if (top10.length === 0) {
+    listEl.innerHTML = '<div style="color:#94a3b8; padding:4px 0;">観測データなし</div>';
+    return;
+  }
+
+  listEl.innerHTML = top10.map((p, idx) => {
+    const badgeColor = col(p.rain);
+    const pref = RANK_PREF[String(p.id).slice(0, 2)];
+    const prefTag = pref ? '<span style="color:#94a3b8; font-size:10px; margin-left:3px;">(' + pref + ')</span>' : '';
+    return '<div onclick="openTopStation(' + idx + ')" style="display:flex; justify-content:space-between; align-items:center; padding:5px 6px; border-bottom:1px solid rgba(51,65,85,0.6); cursor:pointer; border-radius:4px;" onmouseover="this.style.background=\'rgba(56,189,248,0.18)\'" onmouseout="this.style.background=\'transparent\'">'
+      + '<span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:150px;">'
+      + '<b style="color:#94a3b8; margin-right:4px;">' + (idx + 1) + '.</b>'
+      + '<span style="color:#f8fafc;">' + p.name + '</span>' + prefTag
+      + '</span>'
+      + '<b style="color:' + badgeColor + '; white-space:nowrap; margin-left:6px;">' + p.rain.toFixed(1) + 'mm</b>'
+      + '</div>';
+  }).join('');
+
+  window._top10Stations = top10;
+}
+
+
+function openTopStation(idx) {
+  const st = window._top10Stations?.at(idx);
+  if (st) openStationChart(st);
+}
 
             async function load() {
       const el = document.getElementById('time');
@@ -559,6 +642,7 @@ c.addEventListener('touchend', () => { drag = false; });
         const timeStr = (baseSel && baseSel.value !== 'latest') ? (bDay + '日' + bHour + '時') : (bDay + '日' + bHour + '時' + bMin + '分');
         document.getElementById('banner-title').innerText = timeStr + 'までの' + spanHours + '時間積算降水量';
         el.innerText = '観測地点: ' + pts.length + 'ヶ所';
+updateRanking();
 
       } catch (e) {
         el.innerHTML = '<span style="color:#f87171;">エラー: ' + e.message + '</span>';
@@ -579,6 +663,7 @@ c.addEventListener('touchend', () => { drag = false; });
       })) : [];
 
       document.getElementById('time').innerText = '【テスト大雨モード表示中】';
+updateRanking();
     }
 
     loadGeoJson();
