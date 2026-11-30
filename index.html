@@ -82,14 +82,16 @@
 
 <div id="bottom-dock" style="position:fixed; top:auto; bottom:15px; left:15px; right:15px; z-index:25; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:10px; pointer-events:none;">
 
-  <!-- 1. 操作パネル（左下・上向き展開） -->
-    <!-- 1. 操作パネル（最初から横一列に常時展開） -->
   <div id="info" style="pointer-events:auto;">
-    <div style="display:flex; flex-direction:column; gap:2px;">
-      <h1 style="margin:0; font-size:13px; white-space:nowrap;">積算降水量 3Dマップ</h1>
-      <p id="time" style="margin:0; font-size:10px; white-space:nowrap;">データ取得中...</p>
+    <div style="display:flex; align-items:center; gap:8px;">
+      <div style="display:flex; flex-direction:column; gap:2px;">
+        <h1 style="margin:0; font-size:13px; white-space:nowrap;">積算降水量 3Dマップ</h1>
+        <p id="time" style="margin:0; font-size:10px; white-space:nowrap;">データ取得中...</p>
+      </div>
+      <button onclick="const el=document.getElementById('info-controls'); const hide=el.style.display!=='none'; el.style.display=hide?'none':'flex'; this.innerText=hide?'＋ 展開':'－ 縮小';" style="background:#334155; padding:4px 8px; font-size:11px; white-space:nowrap;">－ 縮小</button>
     </div>
 
+    <div id="info-controls" style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
     <div class="row" style="margin:0;">
       <button class="primary" onclick="demo()">テスト大雨</button>
       <button class="sub" onclick="load()">再取得</button>
@@ -103,13 +105,33 @@
         <option value="72">72時間</option>
       </select>
     </div>
-
     <div class="row" style="margin:0;">
       <label>基準:</label>
       <button class="sub" onclick="stepHour(1)" title="1時間前へ" style="padding:4px 7px;">◀</button>
       <select id="baseHourSel" onchange="load()"></select>
       <button class="sub" onclick="stepHour(-1)" title="1時間後へ" style="padding:4px 7px;">▶</button>
     </div>
+
+    <div class="row" style="margin:0;">
+      <label>絞込:</label>
+            <select id="minRainSel" onchange="applyFilter()">
+        <option value="0" selected>すべて</option>
+        <option value="5">5mm以上</option>
+        <option value="10">10mm以上</option>
+        <option value="20">20mm以上</option>
+        <option value="30">30mm以上</option>
+        <option value="50">50mm以上</option>
+        <option value="80">80mm以上</option>
+        <option value="100">100mm以上</option>
+        <option value="150">150mm以上</option>
+        <option value="200">200mm以上</option>
+        <option value="250">250mm以上</option>
+        <option value="300">300mm以上</option>
+        <option value="400">400mm以上</option>
+      </select>
+
+    </div>
+
 
     <div class="row" style="margin:0;">
       <label>地図:</label>
@@ -134,11 +156,14 @@
       <button class="sub" onclick="flyTo(135.8, 34.7, 531)">近畿</button>
       <button class="sub" onclick="flyTo(133.4, 34.6, 414)">中四国</button>
       <button class="sub" onclick="flyTo(130.0, 31.4, 288)">九州・奄美</button>
-      <button class="sub" onclick="flyTo(127.0, 27.1, 252)">沖縄</button>
+       <button class="sub" onclick="flyTo(127.0, 27.1, 252)">沖縄</button>
     </div>
   </div>
+</div>
 
+<div style="display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; pointer-events:auto; margin-left:auto;">
    <div id="rank-box" style="background:rgba(15,23,42,0.94); border:1px solid #334155; border-radius:8px; padding:8px 12px; width:245px; max-width:90vw; box-shadow:0 4px 16px rgba(0,0,0,0.6); font-size:12px;">
+
       <div id="rank-list" style="display:none; max-height:55vh; overflow-y:auto; margin-bottom:8px; border-bottom:1px solid #334155; padding-bottom:6px;"></div>
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
         <span style="font-weight:bold; color:#38bdf8; white-space:nowrap;">🏆 降水量 トップ10</span>
@@ -171,20 +196,25 @@
    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
     <span style="font-size:13px; color:#94a3b8;">棒：1時間降水量 / 線：積算降水量</span>
     <div style="display:flex; gap:8px;">
+    <button onclick="saveChartCsv()" style="background:#d97706; color:#fff; border:none; padding:6px 12px; border-radius:4px; font-size:12px; font-weight:bold; cursor:pointer;">📄 CSV保存</button>
+
       <button onclick="saveChartImg()" style="background:#059669; color:#fff; border:none; padding:6px 12px; border-radius:4px; font-size:12px; font-weight:bold; cursor:pointer;">📷 グラフを画像保存</button>
       <a id="jma-link" href="#" target="_blank" rel="noopener" style="background:#0284c7; color:#fff; text-decoration:none; padding:6px 12px; border-radius:4px; font-size:12px; font-weight:bold;">気象庁アメダス公式ページを開く ↗</a>
     </div>
   </div>
 
 </div>
+  <div id="tip"></div>
   <canvas id="c"></canvas>
+
 
   <script>
         const c = document.getElementById('c'), ctx = c.getContext('2d'), tip = document.getElementById('tip');
     let W, H;
     const getScale = () => Math.max(0.45, Math.min(1.5, Math.min(innerWidth, innerHeight) / 1080));
     let cLon = 135.0, cLat = 35.2, yaw = 0, pitch = 1.0, zoom =90 * getScale();
-    let table = null, pts = [], bars = [], geoPolys = [];
+        let table = null, allPts = [], pts = [], bars = [], geoPolys = [];
+
     let mapStyle = 'dark';
 
     function flyTo(lon, lat, z) {
@@ -521,9 +551,11 @@ c.addEventListener('touchend', e => {
       tip.style.display = hit ? 'block' : 'none';
       if (hit) {
         const span = document.getElementById('spanSel').value;
+              const kanaTag = hit.kana ? ' <span style="font-size:10px; color:#94a3b8;">(' + hit.kana + ')</span>' : '';
         tip.style.left = (e.clientX + 12) + 'px';
         tip.style.top = (e.clientY + 12) + 'px';
-        tip.innerHTML = '<b>' + hit.name + '</b><br>' + span + '時間降水量: <b>' + hit.rain.toFixed(1) + ' mm</b>';
+        tip.innerHTML = '<b>' + hit.name + '</b>' + kanaTag + '<br>' + span + '時間降水量: <b>' + hit.rain.toFixed(1) + ' mm</b>';
+
       }
     };
     c.addEventListener('wheel', e => {
@@ -576,7 +608,7 @@ c.addEventListener('touchend', e => {
 const RANK_PREF = {
   '11':'北海道','12':'北海道','13':'北海道','14':'北海道','15':'北海道','16':'北海道','17':'北海道',
   '18':'北海道','19':'北海道','20':'北海道','21':'北海道','22':'北海道','23':'北海道','24':'北海道',
-  '31':'青森','32':'岩手','33':'秋田','34':'宮城','35':'山形','36':'福島',
+  '31':'青森','32':'秋田','33':'岩手','34':'宮城','35':'山形','36':'福島',
   '40':'茨城','41':'栃木','42':'群馬','43':'埼玉','44':'東京','45':'千葉','46':'神奈川',
   '48':'長野','49':'山梨','50':'静岡','51':'愛知','52':'岐阜','53':'三重',
   '54':'新潟','55':'富山','56':'石川','57':'福井',
@@ -618,6 +650,18 @@ function openTopStation(idx) {
   const st = window._top10Stations?.at(idx);
   if (st) openStationChart(st);
 }
+
+function applyFilter() {
+  const minVal = Number(document.getElementById('minRainSel')?.value || 0);
+  pts = allPts.filter(p => p.rain >= minVal);
+  updateRanking();
+
+  const bannerEl = document.getElementById('banner-title');
+  if (bannerEl && window._baseBannerTitle) {
+    bannerEl.innerText = window._baseBannerTitle + (minVal > 0 ? '（' + minVal + 'mm以上）' : '');
+  }
+}
+
 
             async function load() {
       const el = document.getElementById('time');
@@ -667,9 +711,8 @@ function openTopStation(idx) {
         const results = await Promise.all(promises);
         table = results.at(0);
         const maps = results.slice(1);
-
         // 4. 観測所ごとに積算降水量を合算
-        pts = [];
+        allPts = [];
         for (const [id, v] of Object.entries(table)) {
           let total = 0;
           for (const m of maps) {
@@ -677,9 +720,10 @@ function openTopStation(idx) {
             if (val !== null && val !== undefined) total += val;
           }
           if (total > 0) {
-            pts.push({
+            allPts.push({
               id: id,
               name: v.kjName,
+              kana: v.knName || '',
               rain: Math.round(total * 10) / 10,
               lon: v.lon.at(0) + v.lon.at(1) / 60,
               lat: v.lat.at(0) + v.lat.at(1) / 60
@@ -687,13 +731,16 @@ function openTopStation(idx) {
           }
         }
 
-         const bDay = targetDt.getDate();
+        const bDay = targetDt.getDate();
         const bHour = String(targetDt.getHours()).padStart(2, '0');
         const bMin = String(Math.floor(targetDt.getMinutes() / 10) * 10).padStart(2, '0');
         const timeStr = (baseSel && baseSel.value !== 'latest') ? (bDay + '日' + bHour + '時') : (bDay + '日' + bHour + '時' + bMin + '分');
-        document.getElementById('banner-title').innerText = timeStr + 'までの' + spanHours + '時間積算降水量';
-        el.innerText = '観測地点: ' + pts.length + 'ヶ所';
-updateRanking();
+                window._baseBannerTitle = timeStr + 'までの' + spanHours + '時間積算降水量';
+        document.getElementById('banner-title').innerText = window._baseBannerTitle;
+
+        el.innerText = '観測地点: ' + allPts.length + 'ヶ所';
+        applyFilter();
+
 
       } catch (e) {
         el.innerHTML = '<span style="color:#f87171;">エラー: ' + e.message + '</span>';
@@ -705,17 +752,19 @@ updateRanking();
         // 2. 選択された基準時刻と期間(24/48/72h)を決定
 
     function demo() {
-           pts = table ? Object.entries(table).filter(() => Math.random() > 0.72).map(([id, v]) => ({
+      allPts = table ? Object.entries(table).filter(() => Math.random() > 0.72).map(([id, v]) => ({
         id: id,
         name: v.kjName + '(テスト)',
+        kana: v.knName || '',
         rain: Math.floor(Math.random() * 430) + 1,
         lon: v.lon.at(0) + v.lon.at(1) / 60,
         lat: v.lat.at(0) + v.lat.at(1) / 60
       })) : [];
 
       document.getElementById('time').innerText = '【テスト大雨モード表示中】';
-updateRanking();
+      applyFilter();
     }
+
 
     loadGeoJson();
 // ドラッグとクリックを区別するための記録
@@ -854,13 +903,17 @@ async function openStationChart(station) {
     let acc = 0;
     series.forEach(s => { acc += s.h1; s.acc = Math.round(acc * 10) / 10; });
 
-            const endDay = latestDt.getDate();
+    const endDay = latestDt.getDate();
     const endHour = String(latestDt.getHours()).padStart(2, '0');
-    titleEl.innerText = station.name + '（' + endDay + '日' + endHour + '時までの' + hours + '時間降水量）';
-           const locStr = await getFullAddress(stId, station.lat, station.lon);
+    const titleKana = station.kana ? ' [' + station.kana + ']' : '';
+    titleEl.innerText = station.name + titleKana + '（' + endDay + '日' + endHour + '時までの' + hours + '時間降水量）';
+    const locStr = await getFullAddress(stId, station.lat, station.lon);
     subEl.innerText = (locStr ? locStr + '　｜　' : '') + '合計（積算降水量）: ' + acc.toFixed(1) + ' mm';
 
+    currentChartSeries = series;
+    currentChartTitle = titleEl.innerText;
     drawChart(cctx, chartCanvas.width, chartCanvas.height, series);
+
 
   } catch (err) {
     subEl.innerText = '時系列データの取得に失敗しました（公式ページから確認できます）';
@@ -1068,7 +1121,14 @@ function saveMapImg() {
 function saveChartImg() {
   try {
     const chartCanvas = document.getElementById('chart');
+    // カーソル追跡の線やボックスを消した綺麗な状態でグラフを再描画してから保存する
+    if (currentChartSeries.length > 0) {
+      const cctx = chartCanvas.getContext('2d');
+      cctx.clearRect(0, 0, chartCanvas.width, chartCanvas.height);
+      drawChart(cctx, chartCanvas.width, chartCanvas.height, currentChartSeries);
+    }
     const titleText = document.getElementById('m-title')?.innerText || '降水量推移';
+
     const subText = document.getElementById('m-sub')?.innerText || '';
 
     const out = document.createElement('canvas');
@@ -1323,6 +1383,66 @@ if (legEl) {
   legEl.innerHTML = RAIN_LEVELS.slice().reverse()
     .map(lv => '<span><i class="dot" style="background:' + lv.color + ';"></i>' + lv.label + '</span>')
     .join('');
+}
+
+let currentChartSeries = [];
+let currentChartTitle = '';
+
+const chartEl = document.getElementById('chart');
+if (chartEl) {
+  const handleChartHover = (clientX) => {
+    if (!currentChartSeries.length) return;
+    const rect = chartEl.getBoundingClientRect();
+    const mx = (clientX - rect.left) * (chartEl.width / rect.width);
+    const padL = 105, padR = 40;
+    const cw = chartEl.width - padL - padR;
+    const stepX = cw / currentChartSeries.length;
+    const idx = Math.floor((mx - padL) / stepX);
+
+    const cctx = chartEl.getContext('2d');
+    cctx.clearRect(0, 0, chartEl.width, chartEl.height);
+    drawChart(cctx, chartEl.width, chartEl.height, currentChartSeries);
+
+    if (idx >= 0 && idx < currentChartSeries.length) {
+      const item = currentChartSeries.at(idx);
+      const cx = padL + (idx + 0.5) * stepX;
+
+      cctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+      cctx.lineWidth = 2;
+      cctx.beginPath(); cctx.moveTo(cx, 40); cctx.lineTo(cx, chartEl.height - 65); cctx.stroke();
+
+      const boxW = 360, boxH = 115;
+      const bx = (cx + boxW + 25 > chartEl.width - padR) ? (cx - boxW - 15) : (cx + 15);
+      cctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+      cctx.fillRect(bx, 55, boxW, boxH);
+      cctx.strokeStyle = '#38bdf8'; cctx.lineWidth = 2; cctx.strokeRect(bx, 55, boxW, boxH);
+
+      cctx.fillStyle = '#ffffff'; cctx.font = 'bold 22px sans-serif';
+      cctx.fillText(item.label, bx + 16, 87);
+      cctx.fillStyle = '#38bdf8';
+      cctx.fillText('1時間降水量: ' + item.h1.toFixed(1) + ' mm', bx + 16, 123);
+      cctx.fillStyle = '#f59e0b';
+      cctx.fillText('積算降水量 : ' + item.acc.toFixed(1) + ' mm', bx + 16, 155);
+    }
+  };
+  chartEl.addEventListener('mousemove', e => handleChartHover(e.clientX));
+  chartEl.addEventListener('touchmove', e => {
+    if (e.touches.length === 1) handleChartHover(e.touches.item(0).clientX);
+  }, { passive: true });
+}
+
+function saveChartCsv() {
+  if (!currentChartSeries.length) return;
+  const rows = [['日時', '1時間降水量(mm)', '積算降水量(mm)']];
+  for (const s of currentChartSeries) rows.push([s.label, s.h1.toFixed(1), s.acc.toFixed(1)]);
+  const csvText = '\uFEFF' + rows.map(r => r.join(',')).join('\r\n');
+  const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = (currentChartTitle || 'amedas_data').replace(/[\\/:*?"<>|]/g, '_') + '.csv';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
     draw();
