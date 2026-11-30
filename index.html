@@ -12,13 +12,19 @@
     canvas { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
 
     canvas:active { cursor: grabbing; }
-             #info {
+    #info {
       position: relative;
-      max-height: calc(100vh - 120px); overflow-y: auto;
-      background: rgba(15,23,42,0.94); border: 1px solid #334155;
-      padding: 8px 12px; border-radius: 8px; max-width: 390px;
+      background: rgba(15,23,42,0.94);
+      border: 1px solid #334155;
+      padding: 8px 12px;
+      border-radius: 8px;
       box-shadow: 0 4px 16px rgba(0,0,0,0.6);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
     }
+
 
 
     #info.light { background: rgba(255,255,255,0.94); color: #1e293b; border-color: #cbd5e1; }
@@ -43,63 +49,85 @@
       background: rgba(15,23,42,0.92); color: #fff; padding: 6px 10px;
       border-radius: 4px; font-size: 12px; border: 1px solid #475569;
     }
+    #bottom-dock {
+      position: fixed !important;
+      top: auto !important;
+      bottom: 15px !important;
+      left: 15px !important;
+      right: 15px !important;
+      z-index: 30 !important;
+      display: flex !important;
+      flex-wrap: wrap !important;
+      justify-content: space-between !important;
+      align-items: flex-end !important;
+      gap: 10px !important;
+      pointer-events: none !important;
+    }
+    #bottom-dock > div {
+      pointer-events: auto !important;
+    }
+
   </style>
 </head>
 <body>
 <!-- 左上の大きなタイトルテロップ -->
-<div id="banner" style="position:absolute; top:15px; left:15px; z-index:20; max-width:calc(100vw - 30px); box-sizing:border-box; background:rgba(15,23,42,0.92); border-left:6px solid #38bdf8; border-top:1px solid #334155; border-right:1px solid #334155; border-bottom:1px solid #334155; padding:8px 18px; border-radius:6px; box-shadow:0 4px 16px rgba(0,0,0,0.6); pointer-events:none;">
+<div id="banner" style="position:fixed; top:15px; bottom:auto; left:15px; z-index:20; max-width:calc(100vw - 30px); box-sizing:border-box; background:rgba(15,23,42,0.92); border-left:6px solid #38bdf8; border-top:1px solid #334155; border-right:1px solid #334155; border-bottom:1px solid #334155; padding:8px 18px; border-radius:6px; box-shadow:0 4px 16px rgba(0,0,0,0.6); pointer-events:none;">
   <div id="banner-title" style="font-size:clamp(18px, 4.2vw, 54px); white-space:nowrap; font-weight:bold; color:#ffffff; letter-spacing:0.03em; text-shadow:0 2px 4px rgba(0,0,0,0.8);">データ読み込み中...</div>
 </div>
 
-<!-- タイトル直下に配置した凡例（通常の閲覧時も保存画像と同じ位置に表示） -->
-<div id="legendBox" class="legend" style="position:absolute; top:clamp(66px, 7.8vw, 102px); left:15px; z-index:20; background:rgba(15,23,42,0.9); border:1px solid #334155; padding:6px 14px; border-radius:6px; box-shadow:0 4px 12px rgba(0,0,0,0.5); display:flex; flex-wrap:wrap; gap:10px; font-size:12px; pointer-events:none;"></div>
+<div id="legendBox" class="legend" style="position:fixed; top:clamp(85px, 7.8vw, 200px); bottom:auto; left:15px; z-index:20; background:rgba(15,23,42,0.9); border:1px solid #334155; padding:6px 14px; border-radius:6px; box-shadow:0 4px 12px rgba(0,0,0,0.5); display:flex; flex-wrap:wrap; gap:10px; font-size:12px; pointer-events:none;"></div>
 
 
 
-<div id="bottom-dock" style="position:fixed; bottom:15px; left:15px; right:15px; z-index:25; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:10px; pointer-events:none;">
+
+<div id="bottom-dock" style="position:fixed; top:auto; bottom:15px; left:15px; right:15px; z-index:25; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:10px; pointer-events:none;">
 
   <!-- 1. 操作パネル（左下・上向き展開） -->
+    <!-- 1. 操作パネル（最初から横一列に常時展開） -->
   <div id="info" style="pointer-events:auto;">
-    <div id="info-body" style="display:none; margin-bottom:8px; border-bottom:1px solid #334155; padding-bottom:8px;">
-      <p id="time">データ取得中...</p>
+    <div style="display:flex; flex-direction:column; gap:2px;">
+      <h1 style="margin:0; font-size:13px; white-space:nowrap;">積算降水量 3Dマップ</h1>
+      <p id="time" style="margin:0; font-size:10px; white-space:nowrap;">データ取得中...</p>
+    </div>
 
-<div class="row">
-      <button class="primary" onclick="demo()">テスト大雨表示</button>
+    <div class="row" style="margin:0;">
+      <button class="primary" onclick="demo()">テスト大雨</button>
       <button class="sub" onclick="load()">再取得</button>
     </div>
 
-    <div class="row">
+    <div class="row" style="margin:0;">
       <label>期間:</label>
       <select id="spanSel" onchange="load()">
         <option value="24" selected>24時間</option>
         <option value="48">48時間</option>
         <option value="72">72時間</option>
       </select>
-</div>
-<div class="row">
-           <label>基準:</label>
+    </div>
+
+    <div class="row" style="margin:0;">
+      <label>基準:</label>
       <button class="sub" onclick="stepHour(1)" title="1時間前へ" style="padding:4px 7px;">◀</button>
       <select id="baseHourSel" onchange="load()"></select>
       <button class="sub" onclick="stepHour(-1)" title="1時間後へ" style="padding:4px 7px;">▶</button>
-
     </div>
-    <div class="row">
+
+    <div class="row" style="margin:0;">
       <label>地図:</label>
       <select id="mapStyleSel" onchange="changeStyle()">
         <option value="dark" selected>ダーク（県境線）</option>
         <option value="pale">地理院・淡色地図</option>
         <option value="std">地理院・標準地図</option>
-        
       </select>
     </div>
-        <div class="row">
-      <label style="cursor:pointer;"><input type="checkbox" id="lockRot" checked> 回転固定</label>
-          </div>
 
-    <p style="margin-top:6px; font-weight:bold;">地域拡大:</p>
-    <div class="region-grid">
- <button class="sub" onclick="yaw=0; pitch=1.0; flyTo(135.0, 35.2, 90)" style="grid-column: span 3; padding: 7px; font-size: 13px; font-weight: bold;">全国</button>
-            <button class="sub" onclick="flyTo(142.5, 43.8, 324)">北海道</button>
+    <div class="row" style="margin:0;">
+      <label style="cursor:pointer; white-space:nowrap;"><input type="checkbox" id="lockRot" checked> 回転固定</label>
+    </div>
+
+    <!-- 地域拡大ボタンも横並び1列に配置 -->
+    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:4px;">
+      <button class="sub" onclick="yaw=0; pitch=1.0; flyTo(135.0, 35.2, 90)" style="font-weight:bold;">全国</button>
+      <button class="sub" onclick="flyTo(142.5, 43.8, 324)">北海道</button>
       <button class="sub" onclick="flyTo(140.5, 39.2, 315)">東北</button>
       <button class="sub" onclick="flyTo(139.6, 36.0, 504)">関東</button>
       <button class="sub" onclick="flyTo(137.5, 36.0, 450)">中部</button>
@@ -108,14 +136,8 @@
       <button class="sub" onclick="flyTo(130.0, 31.4, 288)">九州・奄美</button>
       <button class="sub" onclick="flyTo(127.0, 27.1, 252)">沖縄</button>
     </div>
-</div>
-          <p style="font-size:10px; opacity:0.75; margin-top:6px;">出典：気象庁ホームページ / 国土地理院</p>
-    </div>
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
-      <h1 style="margin:0; font-size:13px; white-space:nowrap;">積算降水量 3Dマップ</h1>
-      <button onclick="const b=document.getElementById('info-body'); const hide=b.style.display!=='none'; b.style.display=hide?'none':'block'; this.innerText=hide?'▲ 操作を開く':'▼ 閉じる';" style="background:#334155; padding:4px 10px; font-size:12px; margin:0; white-space:nowrap;">▲ 操作を開く</button>
-    </div>
   </div>
+
    <div id="rank-box" style="background:rgba(15,23,42,0.94); border:1px solid #334155; border-radius:8px; padding:8px 12px; width:245px; max-width:90vw; box-shadow:0 4px 16px rgba(0,0,0,0.6); font-size:12px;">
       <div id="rank-list" style="display:none; max-height:55vh; overflow-y:auto; margin-bottom:8px; border-bottom:1px solid #334155; padding-bottom:6px;"></div>
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
@@ -127,7 +149,7 @@
     <!-- 画像・動画保存ボタン（ダーク地図時のみ表示） -->
     <div id="save-map-box" style="background:rgba(15,23,42,0.94); border:1px solid #334155; padding:8px 12px; border-radius:8px; box-shadow:0 4px 16px rgba(0,0,0,0.6); display:flex; gap:8px;">
       <button onclick="saveMapImg()" style="background:#059669; color:#fff; border:none; padding:5px 12px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer; margin:0; white-space:nowrap;">📷 画像保存</button>
-      <button id="rec-btn" onclick="recordTimelapse()" style="background:#7c3aed; color:#fff; border:none; padding:5px 12px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer; margin:0; white-space:nowrap;">🎬 コマ送り動画保存</button>
+      <button id="rec-btn" onclick="recordTimelapse()" style="background:#7c3aed; color:#fff; border:none; padding:5px 12px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer; margin:0; white-space:nowrap;">🎬 動画保存</button>
     </div>
 
   </div>
