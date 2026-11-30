@@ -341,7 +341,7 @@ entry.img.onerror = () => { activeLoads--; pumpTiles(); };
     function drawDemMesh() {
       if (!document.getElementById('showDem')?.checked) return;
       // ズーム倍率に応じて適切な軽量ズームレベルを選択
-const dz = zoom > 420 ? 9 : zoom > 240 ? 8 : zoom > 130 ? 7 : 6;
+const dz = zoom > 420 ?8  : zoom > 130 ? 7 : 6;
       const spanLon = (W / zoom) * 0.75;
       const spanLat = (H / zoom) * 0.75;
       const xMin = Math.max(0, lon2x(cLon - spanLon, dz));
