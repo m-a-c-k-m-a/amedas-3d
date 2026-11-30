@@ -141,7 +141,11 @@
 
     <div class="row" style="margin:0;">
       <label style="cursor:pointer; white-space:nowrap;"><input type="checkbox" id="lockRot" checked> 回転固定</label>
+
+      <label style="cursor:pointer; white-space:nowrap; margin-left:4px;"><input type="checkbox" id="showDem" checked> ⛰️ 標高3D</label>
     </div>
+
+
 
     <!-- 地域拡大ボタンも横並び1列に配置 -->
     <div style="display:flex; flex-wrap:wrap; align-items:center; gap:4px;">
@@ -232,13 +236,13 @@
       if (saveBox) saveBox.style.display = (mapStyle === 'dark') ? 'flex' : 'none';
     }
 
-
-    function proj(lon, lat, mm = 0) {
-  yaw = 0; 
+    function proj(lon, lat, mm = 0, elevM = 0) {
+yaw = 0;
       const cosLat = Math.cos(cLat * Math.PI / 180);
       const x0 = (lon - cLon) * cosLat;
       const y0 = -(lat - cLat);
-      const z0 = mm * 0.015;
+      // 降水量(mm)と標高(m)を合算して3Dの高さを算出（標高は1000mあたり約0.65の比率で立体化）
+      const z0 = mm * 0.015 + elevM * 0.00015;
       const x1 = x0 * Math.cos(yaw) - y0 * Math.sin(yaw);
       const y1 = x0 * Math.sin(yaw) + y0 * Math.cos(yaw);
       return {
@@ -247,6 +251,7 @@
         d: y1
       };
     }
+
 
 // ★色設定のマスター（ここを変えるだけで画面・3D棒・保存画像・動画のすべてが一括で変わります）
 const RAIN_LEVELS = [
@@ -297,7 +302,117 @@ entry.img.onerror = () => { activeLoads--; pumpTiles(); };
       }
     }
 
+    // 国土地理院テキスト標高タイル（DEM）管理・描画
+    const demCache = new Map();
+    const demQueue = [];
+    let activeDemLoads = 0;
+
+    function getDemTile(z, x, y) {
+      const key = z + '_' + x + '_' + y;
+      if (demCache.has(key)) return demCache.get(key);
+      const url = ['https:', '', 'cyberjapandata.gsi.go.jp', 'xyz', 'dem', z, x, y + '.txt'].join(S);
+      const entry = { grid: null, done: false };
+      demCache.set(key, entry);
+      demQueue.push({ entry, url });
+      pumpDem();
+      return entry;
+    }
+
+    function pumpDem() {
+      while (activeDemLoads < 4 && demQueue.length > 0) {
+        const item = demQueue.shift();
+        activeDemLoads++;
+        fetch(item.url)
+          .then(r => r.ok ? r.text() : '')
+          .then(txt => {
+            if (txt) {
+              // 256x256のCSVテキストを数値配列に変換（'e'は海面=0m）
+              item.entry.grid = txt.trim().split('\n').map(row =>
+                row.split(',').map(v => v === 'e' ? 0 : Math.max(0, parseFloat(v) || 0))
+              );
+            }
+            item.entry.done = true;
+          })
+          .catch(() => { item.entry.done = true; })
+          .finally(() => { activeDemLoads--; pumpDem(); });
+      }
+    }
+
+    function drawDemMesh() {
+      if (!document.getElementById('showDem')?.checked) return;
+      // ズーム倍率に応じて適切な軽量ズームレベルを選択
+const dz = zoom > 420 ? 9 : zoom > 240 ? 8 : zoom > 130 ? 7 : 6;
+      const spanLon = (W / zoom) * 0.75;
+      const spanLat = (H / zoom) * 0.75;
+      const xMin = Math.max(0, lon2x(cLon - spanLon, dz));
+      const xMax = Math.min(Math.pow(2, dz) - 1, lon2x(cLon + spanLon, dz));
+      const yMin = Math.max(0, lat2y(cLat + spanLat, dz));
+      const yMax = Math.min(Math.pow(2, dz) - 1, lat2y(cLat - spanLat, dz));
+
+      // 1タイル(256x256)を16x16分割（16px間隔）でサンプリングして高速3D描画
+       const step = zoom > 240 ? 4 : 8;
+      const isLight = (mapStyle === 'pale' || mapStyle === 'std');
+
+      for (let tx = xMin; tx <= xMax; tx++) {
+        for (let ty = yMin; ty <= yMax; ty++) {
+          const tile = getDemTile(dz, tx, ty);
+          if (!tile || !tile.grid) continue;
+
+          const wLon = x2lon(tx, dz), eLon = x2lon(tx + 1, dz);
+          const nLat = y2lat(ty, dz), sLat = y2lat(ty + 1, dz);
+          const dLon = (eLon - wLon) / 256;
+          const dLat = (sLat - nLat) / 256;
+
+          for (let gy = 0; gy < 256; gy += step) {
+            const gyNext = Math.min(255, gy + step);
+            for (let gx = 0; gx < 256; gx += step) {
+              const gxNext = Math.min(255, gx + step);
+              const h00 = tile.grid.at(gy)?.at(gx) || 0;
+              const h10 = tile.grid.at(gy)?.at(gxNext) || 0;
+              const h11 = tile.grid.at(gyNext)?.at(gxNext) || 0;
+              const h01 = tile.grid.at(gyNext)?.at(gx) || 0;
+
+              // 海面（4隅すべて0m）は描画をスキップして軽量化
+              if (h00 === 0 && h10 === 0 && h11 === 0 && h01 === 0) continue;
+if (h00 < 80 && h10 < 80 && h11 < 80 && h01 < 80) continue;
+              const p0 = proj(wLon + gx * dLon, nLat + gy * dLat, 0, h00);
+              const p1 = proj(wLon + gxNext * dLon, nLat + gy * dLat, 0, h10);
+              const p2 = proj(wLon + gxNext * dLon, nLat + gyNext * dLat, 0, h11);
+              const p3 = proj(wLon + gx * dLon, nLat + gyNext * dLat, 0, h01);
+
+              const avgH = (h00 + h10 + h11 + h01) / 4;
+              // 標高と傾斜（陰影）に応じた色付け
+              const shade = Math.max(-25, Math.min(35, (h00 - h11) * 0.25));
+              if (isLight) {
+                const gVal = Math.max(90, Math.min(210, 195 - avgH * 0.035 + shade));
+                ctx.fillStyle = 'rgba(' + Math.round(gVal * 0.85) + ',' + Math.round(gVal) + ',' + Math.round(gVal * 0.78) + ', 0.45)';
+              } else {
+                const bVal = Math.max(45, Math.min(140, 65 + avgH * 0.03 + shade));
+                ctx.fillStyle = 'rgba(' + Math.round(bVal * 0.55) + ',' + Math.round(bVal * 0.85) + ',' + Math.round(bVal * 1.15) + ', 0.55)';
+              }
+
+              ctx.beginPath();
+              ctx.moveTo(p0.x, p0.y);
+              ctx.lineTo(p1.x, p1.y);
+              ctx.lineTo(p2.x, p2.y);
+              ctx.lineTo(p3.x, p3.y);
+              ctx.closePath();
+              ctx.fill();
+
+              // 標高が150m以上の山岳部には薄い等高メッシュ線を引く
+              if (avgH > 150) {
+                ctx.strokeStyle = isLight ? 'rgba(71, 85, 105, 0.18)' : 'rgba(56, 189, 248, 0.16)';
+                ctx.lineWidth = 0.6;
+                ctx.stroke();
+              }
+            }
+          }
+        }
+      }
+    }
+
     const lon2x = (lon, z) => Math.floor((lon + 180) / 360 * Math.pow(2, z));
+
     const lat2y = (lat, z) => Math.floor((1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * Math.pow(2, z));
     const x2lon = (x, z) => x / Math.pow(2, z) * 360 - 180;
     const y2lat = (y, z) => { const n = Math.PI - 2 * Math.PI * y / Math.pow(2, z); return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))); };
@@ -371,20 +486,26 @@ entry.img.onerror = () => { activeLoads--; pumpTiles(); };
         }
       }
 
+      // 3D地形メッシュ（標高）を描画
+      drawDemMesh();
+
+      const useDem = document.getElementById('showDem')?.checked;
+
       if (table) {
         ctx.fillStyle = isLight ? 'rgba(71,85,105,0.45)' : '#475569';
         for (const v of Object.values(table)) {
-          const p = proj(v.lon.at(0) + v.lon.at(1) / 60, v.lat.at(0) + v.lat.at(1) / 60);
+          const alt = useDem ? (v.alt || 0) : 0;
+          const p = proj(v.lon.at(0) + v.lon.at(1) / 60, v.lat.at(0) + v.lat.at(1) / 60, 0, alt);
           ctx.fillRect(p.x - 1, p.y - 1, 2, 2);
         }
       }
 
-         // 3D角柱（四角柱）の描画処理
+      // 3D角柱（四角柱）の描画処理（標高ON時は観測所の標高から生える）
       bars = pts.map(p => {
-        const b = proj(p.lon, p.lat, 0);
-        // 1mmでも立体的に見えるよう最小高さ(8mm分)を下駄履きさせる
+        const alt = useDem ? (p.alt || 0) : 0;
+        const b = proj(p.lon, p.lat, 0, alt);
         const hMm = p.rain > 0 ? p.rain + 8 : 0;
-        const t = proj(p.lon, p.lat, hMm);
+        const t = proj(p.lon, p.lat, hMm, alt);
         return { ...p, b, t };
       }).sort((a, b) => a.b.d - b.b.d);
 
@@ -715,8 +836,10 @@ function applyFilter() {
             allPts.push({
               id: id,
               name: v.kjName,
-              kana: v.knName || '',
+                      kana: v.knName || '',
+              alt: v.alt || 0,
               rain: Math.round(total * 10) / 10,
+
               lon: v.lon.at(0) + v.lon.at(1) / 60,
               lat: v.lat.at(0) + v.lat.at(1) / 60
             });
@@ -748,7 +871,9 @@ function applyFilter() {
         id: id,
         name: v.kjName + '(テスト)',
         kana: v.knName || '',
+        alt: v.alt || 0,
         rain: Math.floor(Math.random() * 430) + 1,
+
         lon: v.lon.at(0) + v.lon.at(1) / 60,
         lat: v.lat.at(0) + v.lat.at(1) / 60
       })) : [];
