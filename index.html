@@ -12,13 +12,14 @@
     canvas { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
 
     canvas:active { cursor: grabbing; }
-          #info {
-      position: fixed; bottom: 15px; left: 15px; z-index: 25;
-      max-height: calc(100vh - 110px); overflow-y: auto;
+             #info {
+      position: relative;
+      max-height: calc(100vh - 120px); overflow-y: auto;
       background: rgba(15,23,42,0.94); border: 1px solid #334155;
-      padding: 10px 14px; border-radius: 8px; max-width: 390px;
+      padding: 8px 12px; border-radius: 8px; max-width: 390px;
       box-shadow: 0 4px 16px rgba(0,0,0,0.6);
     }
+
 
     #info.light { background: rgba(255,255,255,0.94); color: #1e293b; border-color: #cbd5e1; }
     h1 { font-size: 15px; margin: 0 0 6px; color: #38bdf8; }
@@ -45,14 +46,21 @@
   </style>
 </head>
 <body>
+<!-- 左上の大きなタイトルテロップ -->
 <div id="banner" style="position:absolute; top:15px; left:15px; z-index:20; max-width:calc(100vw - 30px); box-sizing:border-box; background:rgba(15,23,42,0.92); border-left:6px solid #38bdf8; border-top:1px solid #334155; border-right:1px solid #334155; border-bottom:1px solid #334155; padding:8px 18px; border-radius:6px; box-shadow:0 4px 16px rgba(0,0,0,0.6); pointer-events:none;">
   <div id="banner-title" style="font-size:clamp(18px, 4.2vw, 54px); white-space:nowrap; font-weight:bold; color:#ffffff; letter-spacing:0.03em; text-shadow:0 2px 4px rgba(0,0,0,0.8);">データ読み込み中...</div>
 </div>
 
+<!-- タイトル直下に配置した凡例（通常の閲覧時も保存画像と同じ位置に表示） -->
+<div id="legendBox" class="legend" style="position:absolute; top:clamp(66px, 7.8vw, 102px); left:15px; z-index:20; background:rgba(15,23,42,0.9); border:1px solid #334155; padding:6px 14px; border-radius:6px; box-shadow:0 4px 12px rgba(0,0,0,0.5); display:flex; flex-wrap:wrap; gap:10px; font-size:12px; pointer-events:none;"></div>
 
-  <!-- 変更後の <div id="info"> の始まり -->
-  <div id="info">
-    <div id="info-body" style="margin-bottom: 8px; border-bottom: 1px solid #334155; padding-bottom: 8px;">
+
+
+<div id="bottom-dock" style="position:fixed; bottom:15px; left:15px; right:15px; z-index:25; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:10px; pointer-events:none;">
+
+  <!-- 1. 操作パネル（左下・上向き展開） -->
+  <div id="info" style="pointer-events:auto;">
+    <div id="info-body" style="display:none; margin-bottom:8px; border-bottom:1px solid #334155; padding-bottom:8px;">
       <p id="time">データ取得中...</p>
 
 <div class="row">
@@ -101,26 +109,30 @@
       <button class="sub" onclick="flyTo(127.0, 27.1, 252)">沖縄</button>
     </div>
 </div>
-
-        <div class="legend" id="legendBox"></div>
-
           <p style="font-size:10px; opacity:0.75; margin-top:6px;">出典：気象庁ホームページ / 国土地理院</p>
     </div>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+      <h1 style="margin:0; font-size:13px; white-space:nowrap;">積算降水量 3Dマップ</h1>
+      <button onclick="const b=document.getElementById('info-body'); const hide=b.style.display!=='none'; b.style.display=hide?'none':'block'; this.innerText=hide?'▲ 操作を開く':'▼ 閉じる';" style="background:#334155; padding:4px 10px; font-size:12px; margin:0; white-space:nowrap;">▲ 操作を開く</button>
+    </div>
+  </div>
+   <div id="rank-box" style="background:rgba(15,23,42,0.94); border:1px solid #334155; border-radius:8px; padding:8px 12px; width:245px; max-width:90vw; box-shadow:0 4px 16px rgba(0,0,0,0.6); font-size:12px;">
+      <div id="rank-list" style="display:none; max-height:55vh; overflow-y:auto; margin-bottom:8px; border-bottom:1px solid #334155; padding-bottom:6px;"></div>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <span style="font-weight:bold; color:#38bdf8; white-space:nowrap;">🏆 降水量 トップ10</span>
+        <button onclick="const b=document.getElementById('rank-list'); const hide=b.style.display!=='none'; b.style.display=hide?'none':'block'; this.innerText=hide?'▲':'▼';" style="background:#334155; padding:4px 10px; font-size:12px; margin:0;">▲</button>
+      </div>
+    </div>
 
-   <!-- 画面下部の降水量トップ10ランキング（保存ボタンの左側に横並び配置） -->
-<div id="rank-box" style="position:fixed; bottom:15px; right:265px; z-index:25; background:rgba(15,23,42,0.94); border:1px solid #334155; border-radius:8px; padding:10px 14px; width:245px; max-width:45vw; box-shadow:0 4px 16px rgba(0,0,0,0.6); font-size:12px;">
-  <div id="rank-list" style="display:none; max-height:55vh; overflow-y:auto; margin-bottom:8px; border-bottom:1px solid #334155; padding-bottom:6px;"></div>
-  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-    <span style="font-weight:bold; color:#38bdf8; white-space:nowrap;">🏆 降水量 トップ10</span>
-    <button onclick="const b=document.getElementById('rank-list'); const hide=b.style.display!=='none'; b.style.display=hide?'none':'block'; this.innerText=hide?'▲':'▼';" style="background:#334155; padding:3px 9px; font-size:11px; margin:0;">▲</button>
+    <!-- 画像・動画保存ボタン（ダーク地図時のみ表示） -->
+    <div id="save-map-box" style="background:rgba(15,23,42,0.94); border:1px solid #334155; padding:8px 12px; border-radius:8px; box-shadow:0 4px 16px rgba(0,0,0,0.6); display:flex; gap:8px;">
+      <button onclick="saveMapImg()" style="background:#059669; color:#fff; border:none; padding:5px 12px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer; margin:0; white-space:nowrap;">📷 画像保存</button>
+      <button id="rec-btn" onclick="recordTimelapse()" style="background:#7c3aed; color:#fff; border:none; padding:5px 12px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer; margin:0; white-space:nowrap;">🎬 コマ送り動画保存</button>
+    </div>
+
   </div>
 </div>
-
-<!-- 画面右下の画像・動画保存ボタン枠 -->
-<div id="save-map-box" style="position:fixed; bottom:15px; right:15px; z-index:25; background:rgba(15,23,42,0.94); border:1px solid #334155; padding:8px 12px; border-radius:8px; box-shadow:0 4px 16px rgba(0,0,0,0.6); display:flex; gap:8px;">
-  <button onclick="saveMapImg()" style="background:#059669; color:#fff; border:none; padding:7px 12px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer; margin:0; white-space:nowrap;">📷 画像保存</button>
-  <button id="rec-btn" onclick="recordTimelapse()" style="background:#7c3aed; color:#fff; border:none; padding:7px 12px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer; margin:0; white-space:nowrap;">🎬 コマ送り動画保存</button>
-</div>
+<!-- ▲ ここまで共通ドック終わり ▲ -->
 
 
 
