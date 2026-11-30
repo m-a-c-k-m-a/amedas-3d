@@ -12,13 +12,14 @@
     canvas { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
 
     canvas:active { cursor: grabbing; }
-      #info {
-      position: absolute; top: clamp(72px, 8.5vw, 130px); left: 15px; z-index: 10;
-      max-height: calc(100vh - 140px); overflow-y: auto;
-      background: rgba(15,23,42,0.92); border: 1px solid #334155;
-      padding: 14px; border-radius: 8px; max-width: 340px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+          #info {
+      position: fixed; bottom: 15px; left: 15px; z-index: 25;
+      max-height: calc(100vh - 110px); overflow-y: auto;
+      background: rgba(15,23,42,0.94); border: 1px solid #334155;
+      padding: 10px 14px; border-radius: 8px; max-width: 390px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.6);
     }
+
     #info.light { background: rgba(255,255,255,0.94); color: #1e293b; border-color: #cbd5e1; }
     h1 { font-size: 15px; margin: 0 0 6px; color: #38bdf8; }
     #info.light h1 { color: #0284c7; }
@@ -49,13 +50,11 @@
 </div>
 
 
+  <!-- 変更後の <div id="info"> の始まり -->
   <div id="info">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:6px;">
-      <h1 style="margin:0;">積算降水量 3Dマップ</h1>
-      <button onclick="const b=document.getElementById('info-body'); const hide=b.style.display!=='none'; b.style.display=hide?'none':'block'; this.innerText=hide?'＋ 展開':'－ 縮小';" style="background:#334155; padding:3px 8px; font-size:11px; margin:0;">－ 縮小</button>
-    </div>
-  <div id="info-body">
-    <p id="time">データ取得中...</p>
+    <div id="info-body" style="margin-bottom: 8px; border-bottom: 1px solid #334155; padding-bottom: 8px;">
+      <p id="time">データ取得中...</p>
+
 <div class="row">
       <button class="primary" onclick="demo()">テスト大雨表示</button>
       <button class="sub" onclick="load()">再取得</button>
@@ -105,22 +104,24 @@
 
         <div class="legend" id="legendBox"></div>
 
-    <p style="font-size:10px; opacity:0.75; margin-top:6px;">出典：気象庁ホームページ / 国土地理院</p>
+          <p style="font-size:10px; opacity:0.75; margin-top:6px;">出典：気象庁ホームページ / 国土地理院</p>
+    </div>
+
+   <!-- 画面下部の降水量トップ10ランキング（保存ボタンの左側に横並び配置） -->
+<div id="rank-box" style="position:fixed; bottom:15px; right:265px; z-index:25; background:rgba(15,23,42,0.94); border:1px solid #334155; border-radius:8px; padding:10px 14px; width:245px; max-width:45vw; box-shadow:0 4px 16px rgba(0,0,0,0.6); font-size:12px;">
+  <div id="rank-list" style="display:none; max-height:55vh; overflow-y:auto; margin-bottom:8px; border-bottom:1px solid #334155; padding-bottom:6px;"></div>
+  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+    <span style="font-weight:bold; color:#38bdf8; white-space:nowrap;">🏆 降水量 トップ10</span>
+    <button onclick="const b=document.getElementById('rank-list'); const hide=b.style.display!=='none'; b.style.display=hide?'none':'block'; this.innerText=hide?'▲':'▼';" style="background:#334155; padding:3px 9px; font-size:11px; margin:0;">▲</button>
   </div>
-    <div id="tip"></div>
-<!-- 画面右上の降水量トップ10ランキング -->
-<div id="rank-box" style="position:fixed; top:clamp(72px, 8.5vw, 130px); right:15px; z-index:15; background:rgba(15,23,42,0.92); border:1px solid #334155; border-radius:8px; padding:10px 12px; width:265px; max-width:45vw; box-shadow:0 4px 12px rgba(0,0,0,0.4); font-size:12px;">
-  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-    <span style="font-weight:bold; color:#38bdf8;">🏆 降水量 トップ10</span>
-    <button onclick="const b=document.getElementById('rank-list'); const hide=b.style.display!=='none'; b.style.display=hide?'none':'block'; this.innerText=hide?'＋':'－';" style="background:#334155; padding:2px 7px; font-size:11px; margin:0;">－</button>
-  </div>
-  <div id="rank-list" style="max-height:55vh; overflow-y:auto;"></div>
 </div>
 
-      <div id="save-map-box" style="position:fixed; bottom:20px; right:20px; z-index:20; background:rgba(15,23,42,0.9); border:1px solid #334155; padding:10px 14px; border-radius:8px; box-shadow:0 4px 12px rgba(0,0,0,0.5); display:flex; gap:8px;">
-    <button onclick="saveMapImg()" style="background:#059669; color:#fff; border:none; padding:8px 14px; border-radius:5px; font-size:13px; font-weight:bold; cursor:pointer; margin:0;">📷 画像保存</button>
-    <button id="rec-btn" onclick="recordTimelapse()" style="background:#7c3aed; color:#fff; border:none; padding:8px 14px; border-radius:5px; font-size:13px; font-weight:bold; cursor:pointer; margin:0;">🎬 動画保存</button>
-  </div>
+<!-- 画面右下の画像・動画保存ボタン枠 -->
+<div id="save-map-box" style="position:fixed; bottom:15px; right:15px; z-index:25; background:rgba(15,23,42,0.94); border:1px solid #334155; padding:8px 12px; border-radius:8px; box-shadow:0 4px 16px rgba(0,0,0,0.6); display:flex; gap:8px;">
+  <button onclick="saveMapImg()" style="background:#059669; color:#fff; border:none; padding:7px 12px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer; margin:0; white-space:nowrap;">📷 画像保存</button>
+  <button id="rec-btn" onclick="recordTimelapse()" style="background:#7c3aed; color:#fff; border:none; padding:7px 12px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer; margin:0; white-space:nowrap;">🎬 コマ送り動画保存</button>
+</div>
+
 
 
 
@@ -395,18 +396,18 @@ entry.img.onerror = () => { activeLoads--; pumpTiles(); };
 // iPad・スマホ対応（1本指ドラッグ移動 ＋ 2本指ピンチズーム ＋ タップでグラフ表示）
 let pinchDist = 0;
 
+
 c.addEventListener('touchstart', e => {
   if (e.touches.length === 1) {
-    const t = e.touches.at(0);
+    const t = e.touches.item(0);
     drag = true;
-    btn = 0;
     lx = t.clientX;
     ly = t.clientY;
     downX = lx;
     downY = ly;
   } else if (e.touches.length === 2) {
     drag = false;
-    const t0 = e.touches.at(0), t1 = e.touches.at(1);
+    const t0 = e.touches.item(0), t1 = e.touches.item(1);
     pinchDist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
   }
 }, { passive: false });
@@ -414,10 +415,25 @@ c.addEventListener('touchstart', e => {
 c.addEventListener('touchmove', e => {
   e.preventDefault();
   if (drag && e.touches.length === 1) {
-    const t = e.touches.at(0);
-    onmousemove({ clientX: t.clientX, clientY: t.clientY, shiftKey: false });
+    const t = e.touches.item(0);
+    const dx = t.clientX - lx;
+    const dy = t.clientY - ly;
+    lx = t.clientX;
+    ly = t.clientY;
+
+    const locked = document.getElementById('lockRot')?.checked;
+    if (locked) {
+      const cosLat = Math.cos(cLat * Math.PI / 180);
+      const dScreenX = dx / zoom;
+      const dScreenY = dy / (zoom * Math.cos(pitch));
+      cLon -= (dScreenX * Math.cos(yaw) + dScreenY * Math.sin(yaw)) / cosLat;
+      cLat += (-dScreenX * Math.sin(yaw) + dScreenY * Math.cos(yaw));
+    } else {
+      yaw += dx * 0.007;
+      pitch = Math.max(0.15, Math.min(1.4, pitch + dy * 0.007));
+    }
   } else if (e.touches.length === 2) {
-    const t0 = e.touches.at(0), t1 = e.touches.at(1);
+    const t0 = e.touches.item(0), t1 = e.touches.item(1);
     const newDist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
     if (pinchDist > 0) {
       zoom = Math.max(25, Math.min(800, zoom * (newDist / pinchDist)));
@@ -432,6 +448,7 @@ c.addEventListener('touchend', e => {
     pinchDist = 0;
   }
 });
+
 
 
 
