@@ -90,7 +90,7 @@
 
     <p style="margin-top:6px; font-weight:bold;">地域拡大:</p>
     <div class="region-grid">
- <button class="sub" onclick="yaw=0; pitch=1.0; flyTo(135.0, 35.2, 92)" style="grid-column: span 3; padding: 7px; font-size: 13px; font-weight: bold;">全国</button>
+ <button class="sub" onclick="yaw=0; pitch=1.0; flyTo(135.0, 35.2, 90)" style="grid-column: span 3; padding: 7px; font-size: 13px; font-weight: bold;">全国</button>
             <button class="sub" onclick="flyTo(142.5, 43.8, 324)">北海道</button>
       <button class="sub" onclick="flyTo(140.5, 39.2, 315)">東北</button>
       <button class="sub" onclick="flyTo(139.6, 36.0, 504)">関東</button>
@@ -138,7 +138,7 @@
         const c = document.getElementById('c'), ctx = c.getContext('2d'), tip = document.getElementById('tip');
     let W, H;
     const getScale = () => Math.max(0.45, Math.min(1.5, Math.min(innerWidth, innerHeight) / 1080));
-    let cLon = 135.0, cLat = 36.0, yaw = 0, pitch = 1.0, zoom = 100 * getScale();
+    let cLon = 135.0, cLat = 36.0, yaw = 0, pitch = 1.0, zoom =90 * getScale();
     let table = null, pts = [], bars = [], geoPolys = [];
     let mapStyle = 'dark';
 
@@ -151,7 +151,7 @@
 
 
     function resetView() {
-      yaw = 0; pitch = 1.0; flyTo(135.0, 35.2, 92);
+      yaw = 0; pitch = 1.0; flyTo(135.0, 35.2, 90);
     }
 
         function changeStyle() {
