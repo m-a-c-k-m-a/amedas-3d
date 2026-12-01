@@ -77,111 +77,107 @@
 
 
 
-<div id="bottom-dock" style="position:fixed; top:auto; bottom:15px; left:15px; right:15px; z-index:25; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:10px; pointer-events:none;">
+<div id="bottom-dock" style="position:fixed; top:auto; bottom:10px; left:10px; right:10px; z-index:25; pointer-events:none;">
 
-  <div id="info" style="pointer-events:auto;">
-    <div style="display:flex; align-items:center; gap:8px;">
-      <div style="display:flex; flex-direction:column; gap:2px;">
-        <h1 style="margin:0; font-size:13px; white-space:nowrap;">積算降水量 3Dマップ</h1>
+  <!-- すべての操作・ランキング・保存ボタンを1つの統合枠に集約 -->
+  <div id="info" style="pointer-events:auto; width:100%; box-sizing:border-box; padding:6px 10px; gap:6px 10px; justify-content:space-between;">
+    <div style="display:flex; align-items:center; gap:6px;">
+      <div style="display:flex; flex-direction:column; gap:1px;">
+        <h1 style="margin:0; font-size:12px; white-space:nowrap;">積算降水量 3Dマップ</h1>
         <p id="time" style="margin:0; font-size:10px; white-space:nowrap;">データ取得中...</p>
       </div>
-      <button onclick="const el=document.getElementById('info-controls'); const hide=el.style.display!=='none'; el.style.display=hide?'none':'flex'; this.innerText=hide?'＋ 展開':'－ 縮小';" style="background:#334155; padding:4px 8px; font-size:11px; white-space:nowrap;">－ 縮小</button>
+      <button onclick="const el=document.getElementById('info-controls'); const hide=el.style.display!=='none'; el.style.display=hide?'none':'flex'; this.innerText=hide?'＋ 展開':'－ 縮小';" style="background:#334155; padding:3px 7px; font-size:11px; white-space:nowrap;">－ 縮小</button>
     </div>
 
-    <div id="info-controls" style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
-    <div class="row" style="margin:0;">
-      <button class="primary" onclick="demo()">テスト大雨</button>
-      <button class="sub" onclick="load()">再取得</button>
-    </div>
+    <div id="info-controls" style="display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px;">
+      <div class="row" style="margin:0; gap:4px;">
+        <button class="primary" onclick="demo()" style="padding:3px 7px;">テスト大雨</button>
+        <button class="sub" onclick="load()" style="padding:3px 7px;">再取得</button>
+      </div>
 
-    <div class="row" style="margin:0;">
-      <label>期間:</label>
-      <select id="spanSel" onchange="load()">
-        <option value="24" selected>24時間</option>
-        <option value="48">48時間</option>
-        <option value="72">72時間</option>
-      </select>
-    </div>
-    <div class="row" style="margin:0;">
-      <label>基準:</label>
-      <button class="sub" onclick="stepHour(1)" title="1時間前へ" style="padding:4px 7px;">◀</button>
-      <select id="baseHourSel" onchange="load()"></select>
-      <button class="sub" onclick="stepHour(-1)" title="1時間後へ" style="padding:4px 7px;">▶</button>
-    </div>
+      <div class="row" style="margin:0; gap:4px;">
+        <label>期間:</label>
+        <select id="spanSel" onchange="load()" style="padding:3px 5px;">
+          <option value="24" selected>24時間</option>
+          <option value="48">48時間</option>
+          <option value="72">72時間</option>
+        </select>
+      </div>
 
-    <div class="row" style="margin:0;">
-      <label>絞込:</label>
-            <select id="minRainSel" onchange="applyFilter()">
-        <option value="0" selected>すべて</option>
-        <option value="5">5mm以上</option>
-        <option value="10">10mm以上</option>
-        <option value="20">20mm以上</option>
-        <option value="30">30mm以上</option>
-        <option value="50">50mm以上</option>
-        <option value="80">80mm以上</option>
-        <option value="100">100mm以上</option>
-        <option value="150">150mm以上</option>
-        <option value="200">200mm以上</option>
-        <option value="250">250mm以上</option>
-        <option value="300">300mm以上</option>
-        <option value="400">400mm以上</option>
-      </select>
+      <div class="row" style="margin:0; gap:3px;">
+        <label>基準:</label>
+        <button class="sub" onclick="stepHour(1)" title="1時間前へ" style="padding:3px 6px;">◀</button>
+        <select id="baseHourSel" onchange="load()" style="padding:3px 5px;"></select>
+        <button class="sub" onclick="stepHour(-1)" title="1時間後へ" style="padding:3px 6px;">▶</button>
+      </div>
 
-    </div>
+      <div class="row" style="margin:0; gap:4px;">
+        <label>絞込:</label>
+        <select id="minRainSel" onchange="applyFilter()" style="padding:3px 5px;">
+          <option value="0" selected>すべて</option>
+          <option value="5">5mm以上</option>
+          <option value="10">10mm以上</option>
+          <option value="20">20mm以上</option>
+          <option value="30">30mm以上</option>
+          <option value="50">50mm以上</option>
+          <option value="80">80mm以上</option>
+          <option value="100">100mm以上</option>
+          <option value="150">150mm以上</option>
+          <option value="200">200mm以上</option>
+          <option value="250">250mm以上</option>
+          <option value="300">300mm以上</option>
+          <option value="400">400mm以上</option>
+        </select>
+      </div>
 
+      <div class="row" style="margin:0; gap:4px;">
+        <label>地図:</label>
+        <select id="mapStyleSel" onchange="changeStyle()" style="padding:3px 5px;">
+          <option value="dark" selected>ダーク（県境線）</option>
+          <option value="pale">地理院・淡色地図</option>
+          <option value="std">地理院・標準地図</option>
+        </select>
+      </div>
 
-    <div class="row" style="margin:0;">
-      <label>地図:</label>
-      <select id="mapStyleSel" onchange="changeStyle()">
-        <option value="dark" selected>ダーク（県境線）</option>
-        <option value="pale">地理院・淡色地図</option>
-        <option value="std">地理院・標準地図</option>
-      </select>
-    </div>
+      <div class="row" style="margin:0; gap:6px;">
+        <label style="cursor:pointer; white-space:nowrap;"><input type="checkbox" id="lockRot" checked> 回転固定</label>
+        <label style="cursor:pointer; white-space:nowrap;"><input type="checkbox" id="showDem" checked> ⛰️ 標高3D</label>
+        <label style="cursor:pointer; white-space:nowrap;"><input type="checkbox" id="showRadar" checked onchange="updateRadarTarget()"> 🌧️ 雨雲レーダー</label>
+        <label style="cursor:pointer; white-space:nowrap;"><input type="checkbox" id="flatBars"> 📊 棒グラフ2D</label>
+      </div>
 
-    <div class="row" style="margin:0;">
-      <label style="cursor:pointer; white-space:nowrap;"><input type="checkbox" id="lockRot" checked> 回転固定</label>
-
-      <label style="cursor:pointer; white-space:nowrap; margin-left:4px;"><input type="checkbox" id="showDem" checked> ⛰️ 標高3D</label>
-    </div>
-
-
-
-    <!-- 地域拡大ボタンも横並び1列に配置 -->
-    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:4px;">
-      <button class="sub" onclick="yaw=0; pitch=1.0; flyTo(135.0, 35.2, 90)" style="font-weight:bold;">全国</button>
-      <button class="sub" onclick="flyTo(142.5, 43.8, 324)">北海道</button>
-      <button class="sub" onclick="flyTo(140.5, 39.2, 315)">東北</button>
-      <button class="sub" onclick="flyTo(139.6, 36.0, 504)">関東</button>
-      <button class="sub" onclick="flyTo(137.5, 36.0, 450)">中部</button>
-      <button class="sub" onclick="flyTo(135.8, 34.7, 531)">近畿</button>
-      <button class="sub" onclick="flyTo(133.4, 34.6, 414)">中四国</button>
-      <button class="sub" onclick="flyTo(130.0, 31.4, 288)">九州・奄美</button>
-       <button class="sub" onclick="flyTo(127.0, 27.1, 252)">沖縄</button>
-    </div>
-  </div>
-</div>
-
-<div style="display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; pointer-events:auto; margin-left:auto;">
-   <div id="rank-box" style="background:rgba(15,23,42,0.94); border:1px solid #334155; border-radius:8px; padding:8px 12px; width:245px; max-width:90vw; box-shadow:0 4px 16px rgba(0,0,0,0.6); font-size:12px;">
-
-      <div id="rank-list" style="display:none; max-height:55vh; overflow-y:auto; margin-bottom:8px; border-bottom:1px solid #334155; padding-bottom:6px;"></div>
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-        <span style="font-weight:bold; color:#38bdf8; white-space:nowrap;">🏆 降水量 トップ10</span>
-        <button onclick="const b=document.getElementById('rank-list'); const hide=b.style.display!=='none'; b.style.display=hide?'none':'block'; this.innerText=hide?'▲':'▼';" style="background:#334155; padding:4px 10px; font-size:12px; margin:0;">▲</button>
+      <!-- 地域拡大ボタン -->
+      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:3px;">
+        <button class="sub" onclick="yaw=0; pitch=0.7; flyTo(135.0, 35.2, 90)" style="font-weight:bold; padding:3px 6px;">全国</button>
+        <button class="sub" onclick="flyTo(142.5, 43.8, 300)" style="padding:3px 6px;">北海道</button>
+        <button class="sub" onclick="flyTo(140.5, 39.2, 300)" style="padding:3px 6px;">東北</button>
+        <button class="sub" onclick="flyTo(139.6, 36.0, 480)" style="padding:3px 6px;">関東</button>
+        <button class="sub" onclick="flyTo(137.5, 36.0, 440)" style="padding:3px 6px;">中部</button>
+        <button class="sub" onclick="flyTo(135.8, 34.7, 500)" style="padding:3px 6px;">近畿</button>
+        <button class="sub" onclick="flyTo(133.4, 34.6, 400)" style="padding:3px 6px;">中四国</button>
+        <button class="sub" onclick="flyTo(130.0, 31.4, 260)" style="padding:3px 6px;">九州・奄美</button>
+        <button class="sub" onclick="flyTo(127.0, 27.1, 240)" style="padding:3px 6px;">沖縄</button>
       </div>
     </div>
 
-    <!-- 画像・動画保存ボタン（ダーク地図時のみ表示） -->
-    <div id="save-map-box" style="background:rgba(15,23,42,0.94); border:1px solid #334155; padding:8px 12px; border-radius:8px; box-shadow:0 4px 16px rgba(0,0,0,0.6); display:flex; gap:8px;">
-      <button onclick="saveMapImg()" style="background:#059669; color:#fff; border:none; padding:5px 12px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer; margin:0; white-space:nowrap;">📷 画像保存</button>
-      <button id="rec-btn" onclick="recordTimelapse()" style="background:#7c3aed; color:#fff; border:none; padding:5px 12px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer; margin:0; white-space:nowrap;">🎬 動画保存</button>
+    <!-- 右側エリア（トップ10＋画像・動画保存）も同一枠内に配置 -->
+    <div style="display:flex; align-items:center; gap:6px; margin-left:auto;">
+      <!-- トップ10（リストは上方向にポップアップ展開するため枠の高さは増えない） -->
+      <div id="rank-box" style="position:relative; display:flex; align-items:center; gap:6px; background:#1e293b; border:1px solid #475569; border-radius:5px; padding:3px 8px; font-size:12px;">
+        <div id="rank-list" style="display:none; position:absolute; bottom:calc(100% + 8px); right:0; width:250px; max-height:55vh; overflow-y:auto; background:rgba(15,23,42,0.96); border:1px solid #475569; border-radius:8px; padding:8px 10px; box-shadow:0 6px 20px rgba(0,0,0,0.75); z-index:40;"></div>
+        <span style="font-weight:bold; color:#38bdf8; white-space:nowrap;">トップ10</span>
+        <button onclick="const b=document.getElementById('rank-list'); const hide=b.style.display!=='none'; b.style.display=hide?'none':'block'; this.innerText=hide?'▲':'▼';" style="background:#334155; padding:2px 7px; font-size:11px; margin:0;">▲</button>
+      </div>
+
+      <!-- 画像・動画保存ボタン（ダーク地図時のみ表示） -->
+      <div id="save-map-box" style="display:flex; gap:5px;">
+        <button onclick="saveMapImg()" style="background:#059669; color:#fff; border:none; padding:4px 9px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer; margin:0; white-space:nowrap;">画像保存</button>
+        <button id="rec-btn" onclick="recordTimelapse()" style="background:#7c3aed; color:#fff; border:none; padding:4px 9px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer; margin:0; white-space:nowrap;">動画保存</button>
+      </div>
     </div>
 
   </div>
 </div>
-<!-- ▲ ここまで共通ドック終わり ▲ -->
-
 
 
 
@@ -213,7 +209,7 @@
         const c = document.getElementById('c'), ctx = c.getContext('2d'), tip = document.getElementById('tip');
     let W, H;
     const getScale = () => Math.max(0.45, Math.min(1.5, Math.min(innerWidth, innerHeight) / 1080));
-    let cLon = 135.0, cLat = 35.2, yaw = 0, pitch = 1.0, zoom =90 * getScale();
+    let cLon = 135.0, cLat = 35.2, yaw = 0, pitch = 0.7, zoom =90 * getScale();
         let table = null, allPts = [], pts = [], bars = [], geoPolys = [];
 
     let mapStyle = 'dark';
@@ -227,7 +223,7 @@
 
 
     function resetView() {
-      yaw = 0; pitch = 1.0; flyTo(135.0, 35.2, 90);
+      yaw = 0; pitch =0.7; flyTo(135.0, 35.2, 90);
     }
 
     function changeStyle() {
@@ -432,6 +428,102 @@ if (h00 < 80 && h10 < 80 && h11 < 80 && h01 < 80) continue;
       ctx.restore();
     }
 
+    // 気象庁 高解像度降水ナウキャスト（雨雲レーダー）管理
+    let radarTimes = [];
+    let activeRadarSlot = null;
+    let currentTargetDt = null;
+    const radarCache = new Map();
+    const radarQueue = [];
+    let activeRadarLoads = 0;
+
+    const parseJmaUtc = (s) => new Date(Date.UTC(
+      Number(s.slice(0, 4)), Number(s.slice(4, 6)) - 1, Number(s.slice(6, 8)),
+      Number(s.slice(8, 10)), Number(s.slice(10, 12)), Number(s.slice(12, 14) || 0)
+    ));
+
+    async function fetchRadarTimes() {
+      try {
+        const res = await fetch(['https:', '', 'www.jma.go.jp', 'bosai', 'jmatile', 'data', 'nowc', 'targetTimes_N1.json?t=' + Date.now()].join(S));
+        if (!res.ok) return;
+        const list = await res.json();
+        radarTimes = list.map(it => ({
+          basetime: it.basetime,
+          validtime: it.validtime,
+          dt: parseJmaUtc(it.validtime)
+        })).sort((a, b) => a.dt - b.dt);
+        updateRadarTarget();
+      } catch (e) { console.warn('Radar times skipped:', e); }
+    }
+
+    function updateRadarTarget() {
+      if (!document.getElementById('showRadar')?.checked || !currentTargetDt || radarTimes.length === 0) {
+        activeRadarSlot = null;
+        return;
+      }
+      // 基準時刻に最も近いレーダー時刻を検索（気象庁の保持期間外＝40分以上ズレる場合は自動で非表示）
+      let best = null, minDiff = Infinity;
+      for (const item of radarTimes) {
+        const diff = Math.abs(item.dt.getTime() - currentTargetDt.getTime());
+        if (diff < minDiff) { minDiff = diff; best = item; }
+      }
+      activeRadarSlot = (best && minDiff <= 40 * 60 * 1000) ? best : null;
+    }
+
+    function getRadarTile(slot, z, x, y) {
+      const key = slot.basetime + '_' + slot.validtime + '_' + z + '_' + x + '_' + y;
+      if (radarCache.has(key)) return radarCache.get(key);
+      const url = ['https:', '', 'www.jma.go.jp', 'bosai', 'jmatile', 'data', 'nowc', slot.basetime, 'none', slot.validtime, 'surf', 'hrpns', z, x, y + '.png'].join(S);
+      const entry = { img: new Image(), loaded: false };
+      entry.img.onload = () => { entry.loaded = true; activeRadarLoads--; pumpRadar(); };
+      entry.img.onerror = () => { activeRadarLoads--; pumpRadar(); };
+      radarCache.set(key, entry);
+      radarQueue.push({ entry, url });
+      pumpRadar();
+      return entry;
+    }
+
+    function pumpRadar() {
+      while (activeRadarLoads < 4 && radarQueue.length > 0) {
+        const item = radarQueue.shift();
+        activeRadarLoads++;
+        item.entry.img.src = item.url;
+      }
+    }
+    // 浮かぶ雨雲レーダー描画（mode: 'shadow'=地面の影, 'cloud'=上空3000mの雲）
+    // 気象庁の雨雲レーダー（弱い雨も含む元の配色）を低空浮遊（標高500m相当）で描画
+    function drawRadarLayer() {
+      if (!activeRadarSlot || !document.getElementById('showRadar')?.checked) return;
+      const rz = zoom > 220 ? 8 : zoom > 110 ? 7 : 6;
+      const spanLon = (W / zoom) * 0.85;
+      const spanLat = (H / zoom) * 0.85;
+      const xMin = Math.max(0, lon2x(cLon - spanLon, rz) - 1);
+      const xMax = Math.min(Math.pow(2, rz) - 1, lon2x(cLon + spanLon, rz) + 1);
+      const yMin = Math.max(0, lat2y(cLat + spanLat, rz) - 1);
+      const yMax = Math.min(Math.pow(2, rz) - 1, lat2y(cLat - spanLat, rz) + 1);
+
+      const cloudAlt = 500; // 地面から少し浮かせて立体感を出しつつ位置ズレを防ぐ
+
+      ctx.save();
+      ctx.globalAlpha = 0.78; // 弱い雨もしっかり見えるクッキリめの透明度
+      for (let tx = xMin; tx <= xMax; tx++) {
+        for (let ty = yMin; ty <= yMax; ty++) {
+          const tile = getRadarTile(activeRadarSlot, rz, tx, ty);
+          if (tile && tile.loaded) {
+            const wLon = x2lon(tx, rz), eLon = x2lon(tx + 1, rz);
+            const nLat = y2lat(ty, rz), sLat = y2lat(ty + 1, rz);
+            const p0 = proj(wLon, nLat, 0, cloudAlt);
+            const p1 = proj(eLon, nLat, 0, cloudAlt);
+            const p2 = proj(eLon, sLat, 0, cloudAlt);
+            const p3 = proj(wLon, sLat, 0, cloudAlt);
+            drawTexturedQuad(tile.img, p0, p1, p2, p3);
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+
+
     function draw() {
       const isLight = (mapStyle === 'pale' || mapStyle === 'std');
       ctx.fillStyle = isLight ? '#e2e8f0' : '#0f172a';
@@ -486,8 +578,30 @@ if (h00 < 80 && h10 < 80 && h11 < 80 && h01 < 80) continue;
         }
       }
 
-      // 3D地形メッシュ（標高）を描画
+      // 雨雲レーダーを重ねて描画（ダーク地図時は上から県境線も薄く重ねて視認性を維持）
+      // 1. 地面に落ちる雨雲の薄い影を描画
+      // 1. 3D地形メッシュ（標高）を描画
       drawDemMesh();
+
+      // 2. 弱い雨も含めた雨雲レーダーを描画
+      drawRadarLayer();
+
+      // 3. ダーク地図時は県境線をレーダーの上に重ねて海岸線・県境をクッキリさせる
+      if (mapStyle === 'dark' && activeRadarSlot && geoPolys.length > 0) {
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+        ctx.lineWidth = 0.9;
+        for (const ring of geoPolys) {
+          ctx.beginPath();
+          for (let i = 0; i < ring.length; i++) {
+            const coord = ring.at(i);
+            const p = proj(coord.at(0), coord.at(1), 0);
+            if (i === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        }
+      }
 
       const useDem = document.getElementById('showDem')?.checked;
 
@@ -500,12 +614,14 @@ if (h00 < 80 && h10 < 80 && h11 < 80 && h01 < 80) continue;
         }
       }
 
-      // 3D角柱（四角柱）の描画処理（標高ON時は観測所の標高から生える）
+      // 4. 3D角柱（四角柱）を一番手前に描画（色が霞まずハッキリ見える）
+      // 4. 棒グラフ描画（2Dチェック時は高さ0の丸マーカーにして標高と雨雲を見やすくする）
+      const isFlat = document.getElementById('flatBars')?.checked;
       bars = pts.map(p => {
         const alt = useDem ? (p.alt || 0) : 0;
         const b = proj(p.lon, p.lat, 0, alt);
-        const hMm = p.rain > 0 ? p.rain + 8 : 0;
-        const t = proj(p.lon, p.lat, hMm, alt);
+        const hMm = (!isFlat && p.rain > 0) ? p.rain + 8 : 0;
+        const t = isFlat ? b : proj(p.lon, p.lat, hMm, alt);
         return { ...p, b, t };
       }).sort((a, b) => a.b.d - b.b.d);
 
@@ -513,60 +629,72 @@ if (h00 < 80 && h10 < 80 && h11 < 80 && h01 < 80) continue;
       const halfW = Math.max(3.4, Math.min(10, zoom * 0.2));
       const tilt = Math.cos(pitch); // 傾きに応じた奥行き比率
 
-      // 色を少し明るく/暗くする補助関数
-      const shade = (hex, amt) => {
-        const n = parseInt(hex.slice(1), 16);
-        const r = Math.min(255, Math.max(0, (n >> 16) + amt));
-        const g = Math.min(255, Math.max(0, ((n >> 8) & 255) + amt));
-        const b = Math.min(255, Math.max(0, (n & 255) + amt));
-        return 'rgb(' + r + ',' + g + ',' + b + ')';
-      };
+      if (isFlat) {
+        // 2Dモード：標高の斜面に貼り付く丸いカラーマーカー（雨雲・地形が隠れない）
+        const rad = Math.max(4.5, Math.min(9.5, zoom * 0.18));
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.lineWidth = 1.5;
+        for (const bar of bars) {
+          ctx.fillStyle = col(bar.rain);
+          ctx.beginPath();
+          ctx.arc(bar.b.x, bar.b.y, rad, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      } else {
+        // 3Dモード：立体角柱
+        const shade = (hex, amt) => {
+          const n = parseInt(hex.slice(1), 16);
+          const r = Math.min(255, Math.max(0, (n >> 16) + amt));
+          const g = Math.min(255, Math.max(0, ((n >> 8) & 255) + amt));
+          const b = Math.min(255, Math.max(0, (n & 255) + amt));
+          return 'rgb(' + r + ',' + g + ',' + b + ')';
+        };
 
-      const poly = (ptsList, fill) => {
-        ctx.fillStyle = fill;
-        ctx.beginPath();
-        ptsList.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      };
+        const poly = (ptsList, fill) => {
+          ctx.fillStyle = fill;
+          ctx.beginPath();
+          ptsList.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        };
 
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)'; // 角柱の輪郭線
-      ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.45)'; // 角柱の輪郭線
+        ctx.lineWidth = 1;
 
-      for (const bar of bars) {
-        const cBase = col(bar.rain);
-        const bx = bar.b.x, by = bar.b.y;
-        const tx = bar.t.x, ty = bar.t.y;
-        const dx = halfW;
-        const dy = halfW * tilt * 0.7;
+        for (const bar of bars) {
+          const cBase = col(bar.rain);
+          const bx = bar.b.x, by = bar.b.y;
+          const tx = bar.t.x, ty = bar.t.y;
+          const dx = halfW;
+          const dy = halfW * tilt * 0.7;
 
-        // 1. 正面（手前の面：標準色）
-        poly([
-          { x: bx - dx, y: by },
-          { x: bx + dx, y: by },
-          { x: tx + dx, y: ty },
-          { x: tx - dx, y: ty }
-        ], cBase);
+          // 1. 正面（手前の面：標準色）
+          poly([
+            { x: bx - dx, y: by },
+            { x: bx + dx, y: by },
+            { x: tx + dx, y: ty },
+            { x: tx - dx, y: ty }
+          ], cBase);
 
-        // 2. 右側面（影になる面：少し暗くする）
-        poly([
-          { x: bx + dx, y: by },
-          { x: bx + dx + dy, y: by - dy },
-          { x: tx + dx + dy, y: ty - dy },
-          { x: tx + dx, y: ty }
-        ], shade(cBase, -45));
+          // 2. 右側面（影になる面：少し暗くする）
+          poly([
+            { x: bx + dx, y: by },
+            { x: bx + dx + dy, y: by - dy },
+            { x: tx + dx + dy, y: ty - dy },
+            { x: tx + dx, y: ty }
+          ], shade(cBase, -45));
 
-        // 3. 天面（一番上の面：光を当てて少し明るくする）
-        poly([
-          { x: tx - dx, y: ty },
-          { x: tx + dx, y: ty },
-          { x: tx + dx + dy, y: ty - dy },
-          { x: tx - dx + dy, y: ty - dy }
-        ], shade(cBase, 35));
+          // 3. 天面（一番上の面：光を当てて少し明るくする）
+          poly([
+            { x: tx - dx, y: ty },
+            { x: tx + dx, y: ty },
+            { x: tx + dx + dy, y: ty - dy },
+            { x: tx - dx + dy, y: ty - dy }
+          ], shade(cBase, 35));
+        }
       }
-
-
       requestAnimationFrame(draw);
     }
 // iPad・スマホの指タッチ操作対応
@@ -806,7 +934,11 @@ function applyFilter() {
 
         // 2. 選択された基準時刻と期間(24/48/72h)を決定
         const targetDt = (baseSel && baseSel.value !== 'latest') ? new Date(Number(baseSel.value)) : latestDt;
+        currentTargetDt = targetDt;
+        if (radarTimes.length === 0) fetchRadarTimes();
+        else updateRadarTarget();
         const spanHours = Number(document.getElementById('spanSel')?.value || 24);
+
         const steps = spanHours / 24;
 
         const p = n => String(n).padStart(2, '0');
