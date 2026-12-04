@@ -181,14 +181,7 @@
         </select>
       </div>
 
-      <div class="row" style="margin:0; gap:4px;">
-        <label>地図:</label>
-        <select id="mapStyleSel" onchange="changeStyle()" style="padding:3px 5px;">
-          <option value="dark" selected>ダーク（県境線）</option>
-          <option value="pale">地理院・淡色地図</option>
-          <option value="std">地理院・標準地図</option>
-        </select>
-      </div>
+
       <div class="row" style="margin:0; gap:6px;">
         <label style="cursor:pointer; white-space:nowrap;"><input type="checkbox" id="lockRot" checked> 回転固定</label>
         <label style="cursor:pointer; white-space:nowrap;"><input type="checkbox" id="showDem" checked>標高3D</label>
@@ -244,11 +237,13 @@
         <button onclick="const b=document.getElementById('rank-list'); const hide=b.style.display!=='none'; b.style.display=hide?'none':'block'; this.innerText=hide?'▲':'▼';" style="background:#334155; padding:2px 7px; font-size:11px; margin:0;">▲</button>
       </div>
 
-      <!-- 画像・動画保存ボタン（ダーク地図時のみ表示） -->
+      <!-- 画像・動画保存・連続再生ボタン -->
       <div id="save-map-box" style="display:flex; gap:5px;">
+        <button id="play-btn" onclick="playTimelapse()" title="24時間前から最新まで一定テンポで自動再生（画面収録用）" style="background:#0284c7; color:#fff; border:none; padding:4px 9px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer; margin:0; white-space:nowrap;">▶ 連続再生</button>
         <button onclick="saveMapImg()" style="background:#059669; color:#fff; border:none; padding:4px 9px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer; margin:0; white-space:nowrap;">画像保存</button>
         <button id="rec-btn" onclick="recordTimelapse()" style="background:#7c3aed; color:#fff; border:none; padding:4px 9px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer; margin:0; white-space:nowrap;">動画保存</button>
       </div>
+
       <!-- 衛星・雨雲・地理院地図を含めてそのままスクショ/画面録画するためのUI非表示ボタン -->
       <button onclick="enterCleanShotMode()" title="操作バーを隠してスクショ・画面録画しやすくします" style="background:#334155; color:#fff; border:1px solid #64748b; padding:4px 8px; border-radius:5px; font-size:12px; cursor:pointer; margin:0; white-space:nowrap;">バー隠す</button>
     </div>
@@ -309,11 +304,7 @@
       yaw = 0; pitch =0.7; flyTo(135.0, 34.7, 59);
     }
 
-    function changeStyle() {
-      mapStyle = document.getElementById('mapStyleSel').value;
-      const saveBox = document.getElementById('save-map-box');
-      if (saveBox) saveBox.style.display = (mapStyle === 'dark') ? 'flex' : 'none';
-    }
+
 
     function proj(lon, lat, mm = 0, elevM = 0) {
 yaw = 0;
@@ -1213,59 +1204,38 @@ entry.img.onerror = () => { activeLoads--; pumpTiles(); };
       ctx.restore();
     }
 
-    function draw() {
-      const isLight = (mapStyle === 'pale' || mapStyle === 'std');
-      ctx.fillStyle = isLight ? '#e2e8f0' : '#0f172a';
+     function draw() {
+      const isLight = false;
+      ctx.fillStyle = '#0f172a';
       ctx.fillRect(0, 0, W, H);
 
-      if (mapStyle === 'dark') {
-        ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
-        for (let lon = 122; lon <= 148; lon += 2) {
-          const p1 = proj(lon, 24), p2 = proj(lon, 46);
-          ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
-        }
-        for (let lat = 24; lat <= 46; lat += 2) {
-          const p1 = proj(122, lat), p2 = proj(148, lat);
-          ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
-        }
-        if (geoPolys.length > 0) {
-          ctx.fillStyle = '#1e293b';
-          ctx.strokeStyle = '#38bdf8';
-          ctx.lineWidth = 0.8;
-          for (const ring of geoPolys) {
-            ctx.beginPath();
-            for (let i = 0; i < ring.length; i++) {
-              const coord = ring.at(i);
-              const p = proj(coord.at(0), coord.at(1), 0);
-              if (i === 0) ctx.moveTo(p.x, p.y);
-              else ctx.lineTo(p.x, p.y);
-            }
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
+      ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+      for (let lon = 122; lon <= 148; lon += 2) {
+        const p1 = proj(lon, 24), p2 = proj(lon, 46);
+        ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+      }
+      for (let lat = 24; lat <= 46; lat += 2) {
+        const p1 = proj(122, lat), p2 = proj(148, lat);
+        ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+      }
+      if (geoPolys.length > 0) {
+        ctx.fillStyle = '#1e293b';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 0.8;
+        for (const ring of geoPolys) {
+          ctx.beginPath();
+          for (let i = 0; i < ring.length; i++) {
+            const coord = ring.at(i);
+            const p = proj(coord.at(0), coord.at(1), 0);
+            if (i === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
           }
-        }
-      } else {
-        const tz = zoom > 220 ? 8 : zoom > 110 ? 7 : 6;
-        const spanLon = (W / zoom) * 0.85;
-        const spanLat = (H / zoom) * 0.85;
-        const xMin = Math.max(0, lon2x(cLon - spanLon, tz) - 1);
-        const xMax = Math.min(Math.pow(2, tz) - 1, lon2x(cLon + spanLon, tz) + 1);
-        const yMin = Math.max(0, lat2y(cLat + spanLat, tz) - 1);
-        const yMax = Math.min(Math.pow(2, tz) - 1, lat2y(cLat - spanLat, tz) + 1);
-
-        for (let tx = xMin; tx <= xMax; tx++) {
-          for (let ty = yMin; ty <= yMax; ty++) {
-            const tile = getTile(mapStyle, tz, tx, ty);
-            if (tile && tile.loaded) {
-              const wLon = x2lon(tx, tz), eLon = x2lon(tx + 1, tz);
-              const nLat = y2lat(ty, tz), sLat = y2lat(ty + 1, tz);
-              const p0 = proj(wLon, nLat), p1 = proj(eLon, nLat), p2 = proj(eLon, sLat), p3 = proj(wLon, sLat);
-              drawTexturedQuad(tile.img, p0, p1, p2, p3);
-            }
-          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
         }
       }
+
 
       // 雨雲レーダーを重ねて描画（ダーク地図時は上から県境線も薄く重ねて視認性を維持）
       // 1. 地面に落ちる雨雲の薄い影を描画
@@ -2575,12 +2545,83 @@ function saveChartCsv() {
       if (rbtn) rbtn.style.display = 'block';
     }
 
+       let isPlayingLoop = false;
     function exitCleanShotMode() {
+      isPlayingLoop = false;
       const dock = document.getElementById('bottom-dock');
       const rbtn = document.getElementById('restore-ui-btn');
       if (dock) dock.style.setProperty('display', 'flex', 'important');
       if (rbtn) rbtn.style.display = 'none';
     }
+
+    async function playTimelapse() {
+      if (isPlayingLoop || isRecording) return;
+      const sel = document.getElementById('baseHourSel');
+      const btn = document.getElementById('play-btn');
+      if (!sel || sel.options.length <= 1) return;
+
+      isPlayingLoop = true;
+      const origIdx = sel.selectedIndex;
+      const origText = btn ? btn.innerText : '▶ 連続再生';
+
+      try {
+        // 1. 再生中の通信ブレを防ぐため、先に全24時間分のデータを一括事前読込
+        const totalSteps = sel.options.length;
+        const framesData = [];
+        for (let idx = totalSteps - 1; idx >= 0; idx--) {
+          if (!isPlayingLoop) return;
+          if (btn) btn.innerText = '⏳ ' + (totalSteps - idx) + '/' + totalSteps;
+          setLoading(true, '連続再生データ準備中 (' + (totalSteps - idx) + '/' + totalSteps + ')');
+          sel.selectedIndex = idx;
+          await load();
+          await new Promise(r => setTimeout(r, 80));
+          framesData.push({
+            idx,
+            pts: pts.slice(),
+            title: document.getElementById('banner-title')?.innerText || '',
+            satSlot: activeSatSlot,
+            satText: document.getElementById('sat-time-badge')?.innerText || '',
+            radarSlot: activeRadarSlot,
+            pGrid: activePressureGrid,
+            pText: document.getElementById('pressure-badge')?.innerText || ''
+          });
+        }
+
+        // 2. 事前読込が終わったら操作バーとぐるぐるを隠し、24時間前→最新まで一定テンポで連続再生
+        setLoading(false);
+        enterCleanShotMode();
+        await new Promise(r => setTimeout(r, 350));
+
+        const bannerEl = document.getElementById('banner-title');
+        const satBadgeEl = document.getElementById('sat-time-badge');
+        const prsBadgeEl = document.getElementById('pressure-badge');
+
+        for (let i = 0; i < framesData.length; i++) {
+          if (!isPlayingLoop) break;
+          const fd = framesData.at(i);
+          sel.selectedIndex = fd.idx;
+          pts = fd.pts;
+          activeSatSlot = fd.satSlot;
+          activeRadarSlot = fd.radarSlot;
+          activePressureGrid = fd.pGrid;
+          if (bannerEl) bannerEl.innerText = fd.title;
+          if (satBadgeEl) satBadgeEl.innerText = fd.satText;
+          if (prsBadgeEl) prsBadgeEl.innerText = fd.pText;
+
+          // 最終コマだけ余韻で1.6秒停止、それ以外は0.42秒の一定テンポでコマ送り
+          const waitMs = (i === framesData.length - 1) ? 1600 : 420;
+          await new Promise(r => setTimeout(r, waitMs));
+        }
+      } finally {
+        isPlayingLoop = false;
+        setLoading(false);
+        exitCleanShotMode();
+        sel.selectedIndex = origIdx;
+        await load();
+        if (btn) btn.innerText = origText;
+      }
+    }
+
     function reloadAllData() {
       radarTimes = [];
       satTimes = [];
