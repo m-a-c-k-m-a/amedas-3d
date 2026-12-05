@@ -130,10 +130,19 @@
 <button class="sub" onclick="reloadAllData()" title="最新データに更新" style="padding:3px 7px; font-size:11px; white-space:nowrap;">再取得</button>
       <button onclick="const el=document.getElementById('info-controls'); const hide=el.style.display!=='none'; el.style.display=hide?'none':'flex'; this.innerText=hide?'＋ 展開':'－ 縮小';" style="background:#334155; padding:3px 7px; font-size:11px; white-space:nowrap;">－ 縮小</button>
     </div>
-
     <div id="info-controls" style="display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px;">
       <div class="row" style="margin:0; gap:4px;">
+        <label>要素:</label>
+        <select id="metricSel" onchange="this.blur(); onMetricChange();" style="padding:3px 5px; font-weight:bold; color:#38bdf8;">
+          <option value="rain" selected>降水量</option>
+          <option value="temp">気温(℃)</option>
+          <option value="wind">風向・風速</option>
+        </select>
+      </div>
+
+      <div id="span-wrap" class="row" style="margin:0; gap:4px;">
         <label>期間:</label>
+
         <select id="spanSel" onchange="this.blur(); onSpanChange();" style="padding:3px 5px;">
           <option value="10m">10分間</option>
           <option value="1" selected>1時間</option>
@@ -266,7 +275,8 @@
   <canvas id="chart" width="1920" height="940" style="width:100%; height:58vh; max-height:620px; background:#0b1120; border-radius:8px; border:1px solid #1e293b;"></canvas>
 
    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
-    <span style="font-size:13px; color:#94a3b8;">棒：1時間降水量 / 線：積算降水量</span>
+    <span id="chart-legend-note" style="font-size:13px; color:#94a3b8;">棒：1時間降水量 / 線：積算降水量</span>
+
     <div style="display:flex; gap:8px;">
     <button onclick="saveChartCsv()" style="background:#d97706; color:#fff; border:none; padding:6px 12px; border-radius:4px; font-size:12px; font-weight:bold; cursor:pointer;">CSV保存</button>
 
@@ -341,6 +351,55 @@ let RAIN_LEVELS = getThresholdSteps(1, false).map((min, i) => ({
   min, color: RAIN_COLORS[i], label: min + 'mm〜'
 }));
 
+const TEMP_LEVELS_SUMMER = [
+  { min: 38,  color: '#881337', label: '40℃〜' },
+  { min: 35,  color: '#e11d48', label: '35℃〜' },
+  { min: 30,  color: '#ff2a2a', label: '30℃〜' },
+  { min: 25,  color: '#ff8c00', label: '25℃〜' },
+  { min: 20,  color: '#ffd700', label: '20℃〜' },
+  { min: 15,  color: '#22c55e', label: '15℃〜' },
+  { min: -99, color: '#0ea5e9', label: '15℃未満' }
+];
+
+const TEMP_LEVELS_WINTER = [
+  { min: 25,  color: '#ff2a2a', label: '25℃〜' },
+  { min: 20,  color: '#ff8c00', label: '20℃〜' },
+  { min: 15,  color: '#ffd700', label: '15℃〜' },
+  { min: 10,  color: '#22c55e', label: '10℃〜' },
+  { min: 5,   color: '#38bdf8', label: '5℃〜' },
+  { min: 0,   color: '#2563eb', label: '0℃〜' },
+  { min: -5,  color: '#a855f7', label: '-5℃〜' },
+  { min: -10, color: '#e879f9', label: '-10℃〜' },
+  { min: -99, color: '#f8fafc', label: '-10℃未満' }
+];
+
+const WIND_LEVELS = [
+  { min: 25, color: '#a855f7', label: '25m/s〜' },
+  { min: 20, color: '#ff2a2a', label: '20m/s〜' },
+  { min: 15, color: '#f571b3', label: '15m/s〜' },
+  { min: 10, color: '#ff8c00', label: '10m/s〜' },
+  { min: 7,  color: '#ffd700', label: '7m/s〜' },
+  { min: 4,  color: '#22c55e', label: '4m/s〜' },
+  { min: 0,  color: '#00bfff', label: '1m/s〜' }
+];
+
+function isWinterSeason() {
+  const dt = currentTargetDt || new Date();
+  const month = dt.getMonth() + 1;
+  return (month >= 11 || month <= 4);
+}
+
+function getActiveMetric() {
+  return document.getElementById('metricSel')?.value || 'rain';
+}
+
+function getActiveLevels() {
+  const m = getActiveMetric();
+  if (m === 'temp') return isWinterSeason() ? TEMP_LEVELS_WINTER : TEMP_LEVELS_SUMMER;
+  if (m === 'wind') return WIND_LEVELS;
+  return RAIN_LEVELS;
+}
+
 function refreshRainLevels(spanHours, is10m) {
   const steps = getThresholdSteps(spanHours, is10m);
   RAIN_LEVELS = steps.map((min, i) => ({
@@ -350,16 +409,18 @@ function refreshRainLevels(spanHours, is10m) {
   }));
   const legEl = document.getElementById('legendBox');
   if (legEl) {
-    legEl.innerHTML = RAIN_LEVELS.slice().reverse()
+    legEl.innerHTML = getActiveLevels().slice().reverse()
       .map(lv => '<span><i class="dot" style="background:' + lv.color + ';"></i>' + lv.label + '</span>')
       .join('');
   }
 }
 
-function col(r) {
-  const found = RAIN_LEVELS.find(lv => r >= lv.min);
+function col(val) {
+  const levels = getActiveLevels();
+  const found = levels.find(lv => val >= lv.min);
   return found ? found.color : '#00bfff';
 }
+
 
 
     // 地理院タイル管理（同時読み込み制限付き）
@@ -449,10 +510,12 @@ entry.img.onerror = () => { activeLoads--; pumpTiles(); };
               }
               item.entry.grid = hasLand ? fullGrid : null;
             }
-            item.entry.done = true;
+                        item.entry.done = true;
+            requestDraw();
           })
           .catch(() => { item.entry.done = true; })
           .finally(() => { activeDemLoads--; pumpDem(); });
+
       }
     }
 
@@ -467,8 +530,8 @@ entry.img.onerror = () => { activeLoads--; pumpTiles(); };
       const yMin = Math.max(0, lat2y(cLat + spanLat, dz));
       const yMax = Math.min(Math.pow(2, dz) - 1, lat2y(cLat - spanLat, dz));
 
-      // 256x256グリッド上のステップ幅（静止時は細かく、ドラッグ移動中のみ粗くして60fps維持）
-      const step = drag ? 14 : (zoom > 340 ? 4 : zoom > 200 ? 5 : zoom > 120 ? 7 : 10);
+            // 256x256グリッド上のステップ幅（視覚品質を保ちつつポリゴン数を約半分に最適化）
+      const step = drag ? 16 : (zoom > 340 ? 6 : zoom > 200 ? 8 : zoom > 120 ? 10 : 12);
       const isLight = (mapStyle === 'pale' || mapStyle === 'std');
 
       // 10段階の色バケットで陰影のグラデーションをより滑らかに一括描画
@@ -637,28 +700,18 @@ entry.img.onerror = () => { activeLoads--; pumpTiles(); };
       const key = slot.basetime + '_' + slot.validtime + '_' + z + '_' + x + '_' + y;
       if (radarCache.has(key)) return radarCache.get(key);
       const url = ['https:', '', 'www.jma.go.jp', 'bosai', 'jmatile', 'data', 'nowc', slot.basetime, 'none', slot.validtime, 'surf', 'hrpns', z, x, y + '.png'].join(S);
-           const entry = { img: new Image(), loaded: false, failed: false, corsOk: true };
-      entry.img.crossOrigin = 'anonymous';
+        const entry = { img: new Image(), loaded: false, failed: false };
+      entry.img.onload = () => { entry.loaded = true; activeRadarLoads--; pumpRadar(); requestDraw(); };
+      entry.img.onerror = () => { entry.failed = true; activeRadarLoads--; pumpRadar(); };
 
-      entry.img.onload = () => { entry.loaded = true; activeSatLoads--; pumpSat(); };
-      entry.img.onerror = () => {
-        if (entry.corsOk) {
-          // 万が一CORS拒否された場合は通常モードで再読み込み（画面表示優先）
-          entry.corsOk = false;
-          const fallbackImg = new Image();
-          fallbackImg.onload = () => { entry.img = fallbackImg; entry.loaded = true; activeSatLoads--; pumpSat(); };
-          fallbackImg.onerror = () => { entry.failed = true; activeSatLoads--; pumpSat(); };
-          fallbackImg.src = url;
-        } else {
-          entry.failed = true; activeSatLoads--; pumpSat();
-        }
-      };
+
 
       radarCache.set(key, entry);
       radarQueue.push({ entry, url });
       pumpRadar();
       return entry;
     }
+
 
     function pumpRadar() {
       while (activeRadarLoads < 4 && radarQueue.length > 0) {
@@ -669,11 +722,12 @@ entry.img.onerror = () => { activeLoads--; pumpTiles(); };
     }
     // 浮かぶ雨雲レーダー描画（mode: 'shadow'=地面の影, 'cloud'=上空3000mの雲）
         // 気象庁の雨雲レーダー（気象庁サーバー実在の偶数ズーム 6 / 8 / 10 専用＋即時親タイル補完）
-    function drawRadarLayer() {
+        function drawRadarLayer() {
       if (!activeRadarSlot || !document.getElementById('showRadar')?.checked) return;
-      // 気象庁ナウキャスト(hrpns)は偶数ズーム(4, 6, 8, 10)のみ配信されているため奇数(7, 9)をスキップ
-      const rz = zoom > 380 ? 10 : zoom > 130 ? 8 : 6;
+      // 中距離ズームから高精細 z=10 を使用し、近づいた時のモザイク粗さを解消
+      const rz = zoom > 100 ? 10 : zoom > 50 ? 8 : 6;
       const spanLon = (W / zoom) * 0.85;
+
       const spanLat = (H / zoom) * 0.85;
       const xMin = Math.max(0, lon2x(cLon - spanLon, rz) - 1);
       const xMax = Math.min(Math.pow(2, rz) - 1, lon2x(cLon + spanLon, rz) + 1);
@@ -1124,13 +1178,15 @@ entry.img.onerror = () => { activeLoads--; pumpTiles(); };
         const item = satQueue.shift();
         activeSatLoads++;
         // 1. まずは気象庁サーバーから直接ロードして画面表示を0.1秒で即座に出す
-        item.entry.img.onload = () => {
+                item.entry.img.onload = () => {
           item.entry.loaded = true;
           activeSatLoads--;
           pumpSat();
+          requestDraw();
           // 2. 画面表示後、裏側で保存用クリーン画像への差し替えを試行
           tryCleanSatBlob(item.entry, item.rawUrl);
         };
+
         item.entry.img.onerror = () => {
           item.entry.failed = true;
           activeSatLoads--;
@@ -1265,45 +1321,73 @@ entry.img.onerror = () => { activeLoads--; pumpTiles(); };
         }
       }
 
-      const useDem = document.getElementById('showDem')?.checked;
+            // 4. グラフ描画（降水量=2D/3D切替、気温・風向風速=常に2D表示・標高ズレなし）
+      const metric = getActiveMetric();
+      const isFlat = (metric !== 'rain') || document.getElementById('flatBars')?.checked;
 
       if (table) {
         ctx.fillStyle = isLight ? 'rgba(71,85,105,0.45)' : '#475569';
         for (const v of Object.values(table)) {
-          const alt = useDem ? (v.alt || 0) : 0;
-          const p = proj(v.lon.at(0) + v.lon.at(1) / 60, v.lat.at(0) + v.lat.at(1) / 60, 0, alt);
+          const p = proj(v.lon.at(0) + v.lon.at(1) / 60, v.lat.at(0) + v.lat.at(1) / 60, 0, 0);
           ctx.fillRect(p.x - 1, p.y - 1, 2, 2);
         }
       }
 
-      // 4. 棒グラフ描画（3D棒は量の大小を正しく比較できるよう根元を標高0mに統一）
-      const isFlat = document.getElementById('flatBars')?.checked;
       bars = pts.map(p => {
-        const alt = (isFlat && useDem) ? (p.alt || 0) : 0;
-        const b = proj(p.lon, p.lat, 0, alt);
+        const b = proj(p.lon, p.lat, 0, 0);
+
         const hMm = (!isFlat && p.rain > 0) ? p.rain + 8 : 0;
         const t = isFlat ? b : proj(p.lon, p.lat, hMm, 0);
         return { ...p, b, t };
       }).sort((a, b) => a.b.d - b.b.d);
 
-
-      // 角柱の太さ（半分の幅：ここを大きくすると太くなります）
       const halfW = Math.max(3.4, Math.min(10, zoom * 0.2));
-      const tilt = Math.cos(pitch); // 傾きに応じた奥行き比率
+      const tilt = Math.cos(pitch);
 
       if (isFlat) {
-        // 2Dモード：標高の斜面に貼り付く丸いカラーマーカー（雨雲・地形が隠れない）
         const rad = Math.max(4.5, Math.min(9.5, zoom * 0.18));
         ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
         ctx.lineWidth = 1.5;
         for (const bar of bars) {
-          ctx.fillStyle = col(bar.rain);
-          ctx.beginPath();
-          ctx.arc(bar.b.x, bar.b.y, rad, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
+          const cVal = col(bar.rain);
+          if (metric === 'wind') {
+            if (bar.windDir >= 1 && bar.windDir <= 16) {
+              const deg = (bar.windDir % 16) * 22.5;
+              const flowRad = ((deg + 180) * Math.PI) / 180;
+              const sz = Math.max(7, Math.min(15, zoom * 0.28));
+              ctx.save();
+              ctx.translate(bar.b.x, bar.b.y);
+              ctx.rotate(flowRad);
+              ctx.fillStyle = cVal;
+              ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+              ctx.lineWidth = 1.4;
+              ctx.beginPath();
+              ctx.moveTo(0, -sz);
+              ctx.lineTo(sz * 0.68, sz * 0.72);
+              ctx.lineTo(0, sz * 0.28);
+              ctx.lineTo(-sz * 0.68, sz * 0.72);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              ctx.restore();
+            } else {
+              ctx.fillStyle = cVal;
+              ctx.beginPath();
+              ctx.arc(bar.b.x, bar.b.y, rad * 0.65, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
+          } else {
+            ctx.fillStyle = cVal;
+            ctx.beginPath();
+            ctx.arc(bar.b.x, bar.b.y, rad, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
         }
       } else {
+
+
         // 3Dモード：立体角柱
         const shade = (hex, amt) => {
           const n = parseInt(hex.slice(1), 16);
@@ -1348,17 +1432,44 @@ entry.img.onerror = () => { activeLoads--; pumpTiles(); };
             { x: tx + dx, y: ty }
           ], shade(cBase, -45));
 
-          // 3. 天面（一番上の面：光を当てて少し明るくする）
+                  // 3. 天面（一番上の面：光を当てて少し明るくする）
           poly([
             { x: tx - dx, y: ty },
             { x: tx + dx, y: ty },
             { x: tx + dx + dy, y: ty - dy },
             { x: tx - dx + dy, y: ty - dy }
           ], shade(cBase, 35));
+
+          // 風向・風速3Dモード時は角柱の天面から風向き矢印を伸ばす
+          if (metric === 'wind' && bar.windDir >= 1 && bar.windDir <= 16) {
+            const deg = (bar.windDir % 16) * 22.5;
+            const flowRad = ((deg + 180) * Math.PI) / 180;
+            const cxTop = tx + dy * 0.5, cyTop = ty - dy * 0.5;
+            const len = Math.min(24, 10 + bar.rain * 0.9);
+            const ex = cxTop + Math.sin(flowRad) * len;
+            const ey = cyTop - Math.cos(flowRad) * len * Math.max(0.45, tilt);
+            ctx.save();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath(); ctx.moveTo(cxTop, cyTop); ctx.lineTo(ex, ey); ctx.stroke();
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath(); ctx.arc(ex, ey, 2.5, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+          }
         }
       }
-      requestAnimationFrame(draw);
+       }
+
+    let drawPending = false;
+    function requestDraw() {
+      if (drawPending) return;
+      drawPending = true;
+      requestAnimationFrame(() => {
+        drawPending = false;
+        draw();
+      });
     }
+
 // iPad・スマホの指タッチ操作対応
 // iPad・スマホ対応（1本指ドラッグ移動 ＋ 2本指ピンチズーム ＋ タップでグラフ表示）
 let pinchDist = 0;
@@ -1379,20 +1490,6 @@ c.addEventListener('touchstart', e => {
   }
 }, { passive: false });
 
-c.addEventListener('touchstart', e => {
-  if (e.touches.length === 1) {
-    const t = e.touches.item(0);
-    drag = true;
-    lx = t.clientX;
-    ly = t.clientY;
-    downX = lx;
-    downY = ly;
-  } else if (e.touches.length === 2) {
-    drag = false;
-    const t0 = e.touches.item(0), t1 = e.touches.item(1);
-    pinchDist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
-  }
-}, { passive: false });
 
 c.addEventListener('touchmove', e => {
   e.preventDefault();
@@ -1460,18 +1557,26 @@ onmousemove = e => {
       });
 
       tip.style.display = hit ? 'block' : 'none';
-      if (hit) {
-        const sVal = document.getElementById('spanSel').value;
-        const spanText = sVal === '10m' ? '10分間' : (sVal === 'custom' ? (document.getElementById('customHoursInput')?.value || 24) : sVal) + '時間';
+           if (hit) {
+        const metric = getActiveMetric();
         const kanaTag = hit.kana ? ' <span style="font-size:10px; color:#94a3b8;">(' + hit.kana + ')</span>' : '';
         tip.style.left = (e.clientX + 12) + 'px';
         tip.style.top = (e.clientY + 12) + 'px';
-        tip.innerHTML = '<b>' + hit.name + '</b>' + kanaTag + '<br>' + spanText + '降水量: <b>' + hit.rain.toFixed(1) + ' mm</b>';
+        if (metric === 'temp') {
+          tip.innerHTML = '<b>' + hit.name + '</b>' + kanaTag + '<br>気温: <b>' + hit.rain.toFixed(1) + ' ℃</b>';
+        } else if (metric === 'wind') {
+          const dirs = ['静穏','北北東','北東','東北東','東','東南東','南東','南南東','南','南南西','南西','西南西','西','西北西','北西','北北西','北'];
+          const dStr = dirs[hit.windDir || 0] || '';
+          tip.innerHTML = '<b>' + hit.name + '</b>' + kanaTag + '<br>風速: <b>' + hit.rain.toFixed(1) + ' m/s</b>' + (dStr ? '（' + dStr + '）' : '');
+        } else {
+          const sVal = document.getElementById('spanSel').value;
+          const spanText = sVal === '10m' ? '10分間' : (sVal === 'custom' ? (document.getElementById('customHoursInput')?.value || 24) : sVal) + '時間';
+          tip.innerHTML = '<b>' + hit.name + '</b>' + kanaTag + '<br>' + spanText + '降水量: <b>' + hit.rain.toFixed(1) + ' mm</b>';
+        }
       }
-
-
     };
     c.addEventListener('wheel', e => {
+
       e.preventDefault();
       zoom = Math.max(25, Math.min(600, zoom * (e.deltaY < 0 ? 1.15 : 0.87)));
     }, { passive: false });
@@ -1551,7 +1656,8 @@ function updateRanking() {
       + '<b style="color:#94a3b8; margin-right:4px;">' + (idx + 1) + '.</b>'
       + '<span style="color:#f8fafc;">' + p.name + '</span>' + prefTag
       + '</span>'
-      + '<b style="color:' + badgeColor + '; white-space:nowrap; margin-left:6px;">' + p.rain.toFixed(1) + 'mm</b>'
+            + '<b style="color:' + badgeColor + '; white-space:nowrap; margin-left:6px;">' + p.rain.toFixed(1) + (getActiveMetric() === 'temp' ? '℃' : getActiveMetric() === 'wind' ? 'm/s' : 'mm') + '</b>'
+
       + '</div>';
   }).join('');
 
@@ -1569,11 +1675,13 @@ function applyFilter() {
   pts = allPts.filter(p => p.rain >= minVal);
   updateRanking();
 
-  const bannerEl = document.getElementById('banner-title');
+    const bannerEl = document.getElementById('banner-title');
   if (bannerEl && window._baseBannerTitle) {
     bannerEl.innerText = window._baseBannerTitle + (minVal > 0 ? '（' + minVal + 'mm以上）' : '');
   }
+  requestDraw();
 }
+
 
     function setLoading(show, text = 'データ読み込み中...') {
       const ov = document.getElementById('loading-overlay');
@@ -1597,8 +1705,9 @@ function applyFilter() {
         const timeRes = await fetch(BASE + 'data' + S + 'latest_time.txt?t=' + Date.now());
         const latestDt = new Date((await timeRes.text()).trim());
 
-        const baseSel = document.getElementById('baseTime') || document.getElementById('base') || document.querySelectorAll('#info select').item(1);
+              const baseSel = document.getElementById('baseHourSel');
         if (baseSel && baseSel.options.length <= 2) {
+
           if (baseSel.options.length === 0) {
             baseSel.innerHTML = '<option value="latest">現在（最新）</option>';
           }
@@ -1654,36 +1763,55 @@ function applyFilter() {
           }
         }
 
+               const metric = getActiveMetric();
+        const activePlan = (metric === 'rain') ? fetchPlan : [{ dt: targetDt, field: metric }];
+
         // 3. 観測所テーブルと必要な時刻のJSONを並列取得
         const promises = [
           table ? Promise.resolve(table) : fetch(BASE + 'const' + S + 'amedastable.json').then(r => r.json()),
-          ...fetchPlan.map(item => fetch(BASE + 'data' + S + 'map' + S + fmtYmd(item.dt) + '.json').then(r => r.ok ? r.json() : {}))
+          ...activePlan.map(item => fetch(BASE + 'data' + S + 'map' + S + fmtYmd(item.dt) + '.json').then(r => r.ok ? r.json() : {}))
         ];
         const results = await Promise.all(promises);
         if (myGen !== loadGen) return;
         table = results.at(0);
-
         const maps = results.slice(1);
 
-        // 4. 観測所ごとに積算降水量を合算
+        // 4. 観測所ごとに値を抽出（降水量 / 気温 / 風向・風速）
         allPts = [];
         for (const [id, v] of Object.entries(table)) {
-          let total = 0;
-          maps.forEach((m, idx) => {
-            const field = fetchPlan.at(idx).field;
-            const val = m[id]?.[field]?.at(0);
-            if (val !== null && val !== undefined) total += val;
-          });
-          if (total > 0) {
-            allPts.push({
-              id: id,
-              name: v.kjName,
-              kana: v.knName || '',
-              alt: v.alt || 0,
-              rain: Math.round(total * 10) / 10,
-              lon: v.lon.at(0) + v.lon.at(1) / 60,
-              lat: v.lat.at(0) + v.lat.at(1) / 60
+          if (metric === 'temp') {
+            const tVal = maps[0]?.[id]?.temp?.at(0);
+            if (tVal !== null && tVal !== undefined) {
+              allPts.push({
+                id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0,
+                rain: Math.round(tVal * 10) / 10,
+                lon: v.lon.at(0) + v.lon.at(1) / 60, lat: v.lat.at(0) + v.lat.at(1) / 60
+              });
+            }
+          } else if (metric === 'wind') {
+            const wVal = maps[0]?.[id]?.wind?.at(0);
+            const wDir = maps[0]?.[id]?.windDirection?.at(0) || 0;
+            if (wVal !== null && wVal !== undefined && wVal >= 1.0) {
+              allPts.push({
+                id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0,
+                rain: Math.round(wVal * 10) / 10, windDir: wDir,
+                lon: v.lon.at(0) + v.lon.at(1) / 60, lat: v.lat.at(0) + v.lat.at(1) / 60
+              });
+            }
+          } else {
+            let total = 0;
+            maps.forEach((m, idx) => {
+              const field = activePlan.at(idx).field;
+              const val = m[id]?.[field]?.at(0);
+              if (val !== null && val !== undefined) total += val;
             });
+            if (total > 0) {
+              allPts.push({
+                id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0,
+                rain: Math.round(total * 10) / 10,
+                lon: v.lon.at(0) + v.lon.at(1) / 60, lat: v.lat.at(0) + v.lat.at(1) / 60
+              });
+            }
           }
         }
 
@@ -1691,9 +1819,16 @@ function applyFilter() {
         const bHour = String(targetDt.getHours()).padStart(2, '0');
         const bMin = String(Math.floor(targetDt.getMinutes() / 10) * 10).padStart(2, '0');
         const timeStr = (baseSel && baseSel.value !== 'latest') ? (bDay + '日' + bHour + '時') : (bDay + '日' + bHour + '時' + bMin + '分');
-        const spanLabel = is10m ? '10分間降水量' : (spanHours + '時間積算降水量');
-        window._baseBannerTitle = timeStr + 'までの' + spanLabel;
+        if (metric === 'temp') {
+          window._baseBannerTitle = timeStr + 'の気温分布（℃）';
+        } else if (metric === 'wind') {
+          window._baseBannerTitle = timeStr + 'の風向・風速（m/s）';
+        } else {
+          const spanLabel = is10m ? '10分間降水量' : (spanHours + '時間積算降水量');
+          window._baseBannerTitle = timeStr + 'までの' + spanLabel;
+        }
         document.getElementById('banner-title').innerText = window._baseBannerTitle;
+
 
         el.innerText = '観測地点: ' + allPts.length + 'ヶ所';
         applyFilter();
@@ -1802,43 +1937,46 @@ async function getFullAddress(stId, lat, lon) {
   }
 }
 
+const WIND_DIR_NAMES = ['静穏','北北東','北東','東北東','東','東南東','南東','南南東','南','南南西','南西','西南西','西','西北西','北西','北北西','北'];
+
 async function openStationChart(station) {
   const modal = document.getElementById('modal');
   const titleEl = document.getElementById('m-title');
   const subEl = document.getElementById('m-sub');
+  const noteEl = document.getElementById('chart-legend-note');
   const linkEl = document.getElementById('jma-link');
   const chartCanvas = document.getElementById('chart');
   const cctx = chartCanvas.getContext('2d');
+  const metric = getActiveMetric();
 
   modal.style.display = 'block';
-  titleEl.innerText = station.name + ' の降水量推移';
+  const metricLabel = metric === 'temp' ? '気温推移' : metric === 'wind' ? '風向・風速推移' : '降水量推移';
+  titleEl.innerText = station.name + ' の' + metricLabel;
   subEl.innerHTML = '<span style="display:inline-flex; align-items:center; gap:8px;"><span class="spinner"></span>時系列データを読み込み中...</span>';
+  if (noteEl) {
+    noteEl.innerText = metric === 'temp' ? '線：気温（℃）'
+      : metric === 'wind' ? '線：風速（m/s） / 下部：各時刻の風向'
+      : '棒：1時間降水量 / 線：積算降水量';
+  }
 
-  // 気象庁アメダス公式ページのURLをセット
   const S = String.fromCharCode(47);
   const stId = station.id || '44132';
   linkEl.href = ['https:', '', 'www.jma.go.jp', 'bosai', 'amedas', '#amdno=' + stId].join(S);
-
-  // キャンバス初期化
   cctx.clearRect(0, 0, chartCanvas.width, chartCanvas.height);
 
   try {
-    // 選択中の期間（24h / 48h / 72h）を取得（セレクトボックスがあればその値、なければ24）
-        // 選択中の期間を取得（10分間〜5時間のときはグラフの横軸を前6時間固定にする）
     const spanSel = document.getElementById('spanSel');
     const sVal = spanSel ? spanSel.value : '24';
-    const rawHours = sVal === '10m' ? 0 : sVal === 'custom' ? Math.max(1, Math.min(72, Number(document.getElementById('customHoursInput')?.value) || 24)) : Number(sVal);
+    const rawHours = (metric !== 'rain') ? 24
+      : (sVal === '10m' ? 0 : sVal === 'custom' ? Math.max(1, Math.min(72, Number(document.getElementById('customHoursInput')?.value) || 24)) : Number(sVal));
     const hours = rawHours <= 5 ? 6 : rawHours;
 
-
-    // 基準時刻から1時間ごとのデータを遡って取得（気象庁の地点別時系列JSONを利用）
     const base = ['https:', '', 'www.jma.go.jp', 'bosai', 'amedas', 'data', 'point', stId, ''].join(S);
-      const baseSel = document.getElementById('baseHourSel');
+    const baseSel = document.getElementById('baseHourSel');
     const timeRes = await fetch(['https:', '', 'www.jma.go.jp', 'bosai', 'amedas', 'data', 'latest_time.txt?t=' + Date.now()].join(S));
     const realLatest = new Date((await timeRes.text()).trim());
     const latestDt = (baseSel && baseSel.value !== 'latest') ? new Date(Number(baseSel.value)) : realLatest;
 
-    // 気象庁の地点別データは3時間ごとのブロック（00, 03, 06...）で格納されている
     const p = n => String(n).padStart(2, '0');
     const urls = new Set();
     for (let h = 0; h <= hours; h += 3) {
@@ -1851,104 +1989,175 @@ async function openStationChart(station) {
     const resList = await Promise.all([...urls].map(u => fetch(u).then(r => r.ok ? r.json() : {}).catch(() => ({}))));
     const merged = Object.assign({}, ...resList);
 
-    // 毎正時（00分）の1時間降水量を時系列順に抽出
     const series = [];
     for (let h = hours - 1; h >= 0; h--) {
       const d = new Date(latestDt.getTime() - h * 3600000);
       const key = d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + p(d.getHours()) + '0000';
-      const val = merged[key]?.precipitation1h?.at(0);
-            series.push({
+      const rec = merged[key] || {};
+      const rVal = rec.precipitation1h?.at(0);
+      const tVal = rec.temp?.at(0);
+      const wVal = rec.wind?.at(0);
+      const dVal = rec.windDirection?.at(0);
+      series.push({
+        metric,
         label: d.getDate() + '日 ' + p(d.getHours()) + '時',
-        h1: (val !== null && val !== undefined) ? val : 0
+        h1: (rVal !== null && rVal !== undefined) ? rVal : 0,
+        temp: (tVal !== null && tVal !== undefined) ? tVal : null,
+        wind: (wVal !== null && wVal !== undefined) ? wVal : null,
+        windDir: (dVal !== null && dVal !== undefined) ? dVal : 0,
+        windDirStr: (dVal !== null && dVal !== undefined) ? (WIND_DIR_NAMES[dVal] || '') : ''
       });
-
     }
 
-    // 積算値を計算
     let acc = 0;
     series.forEach(s => { acc += s.h1; s.acc = Math.round(acc * 10) / 10; });
 
     const endDay = latestDt.getDate();
     const endHour = String(latestDt.getHours()).padStart(2, '0');
     const titleKana = station.kana ? ' [' + station.kana + ']' : '';
-    titleEl.innerText = station.name + titleKana + '（' + endDay + '日' + endHour + '時までの' + hours + '時間降水量）';
+    const unitTitle = metric === 'temp' ? '気温推移' : metric === 'wind' ? '風向・風速推移' : (hours + '時間降水量');
+    titleEl.innerText = station.name + titleKana + '（' + endDay + '日' + endHour + '時までの' + unitTitle + '）';
+
     const locStr = await getFullAddress(stId, station.lat, station.lon);
-    subEl.innerText = (locStr ? locStr + '　｜　' : '') + '合計（積算降水量）: ' + acc.toFixed(1) + ' mm';
+    let summaryText = '';
+    if (metric === 'temp') {
+      const validT = series.map(s => s.temp).filter(v => v !== null);
+      const maxT = validT.length ? Math.max(...validT).toFixed(1) : '-';
+      const minT = validT.length ? Math.min(...validT).toFixed(1) : '-';
+      summaryText = '最高気温: ' + maxT + ' ℃ / 最低気温: ' + minT + ' ℃';
+    } else if (metric === 'wind') {
+      const validW = series.map(s => s.wind).filter(v => v !== null);
+      const maxW = validW.length ? Math.max(...validW).toFixed(1) : '-';
+      summaryText = '最大風速: ' + maxW + ' m/s';
+    } else {
+      summaryText = '合計（積算降水量）: ' + acc.toFixed(1) + ' mm';
+    }
+    subEl.innerText = (locStr ? locStr + '　｜　' : '') + summaryText;
 
     currentChartSeries = series;
     currentChartTitle = titleEl.innerText;
     drawChart(cctx, chartCanvas.width, chartCanvas.height, series);
-
-
   } catch (err) {
     subEl.innerText = '時系列データの取得に失敗しました（公式ページから確認できます）';
   }
 }
 
 function drawChart(ctx, w, h, series) {
-  const padL = 105, padR = 40, padT = 40, padB = 65;
+  const metric = series[0]?.metric || getActiveMetric();
+  const padL = 115, padR = 45, padT = 40;
+  const padB = (metric === 'wind') ? 105 : 65;
   const cw = w - padL - padR, ch = h - padT - padB;
-  const maxVal = Math.max(10, ...series.map(s => s.acc));
-
-  // 背景グリッドと目盛り
-  ctx.strokeStyle = '#1e293b'; ctx.fillStyle = '#cbd5e1'; ctx.font = '24px sans-serif'; ctx.lineWidth = 2;
-
-  for (let i = 0; i <= 4; i++) {
-    const y = padT + (ch * i / 4);
-    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
-    ctx.fillText(Math.round(maxVal * (1 - i / 4)) + 'mm', 2, y + 3);
-  }
-
   const stepX = cw / Math.max(1, series.length);
 
-  // 1時間降水量の棒グラフ（水色）
-  ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
-  series.forEach((s, i) => {
-    const bh = (s.h1 / maxVal) * ch;
-    const x = padL + i * stepX + 1;
-    ctx.fillRect(x, padT + ch - bh, Math.max(2, stepX - 2), bh);
-  });
+  let minVal = 0, maxVal = 10;
+  if (metric === 'temp') {
+    const vals = series.map(s => s.temp).filter(v => v !== null);
+    const rawMin = vals.length ? Math.min(...vals) : 0;
+    const rawMax = vals.length ? Math.max(...vals) : 20;
+    minVal = Math.floor((rawMin - 2) / 5) * 5;
+    maxVal = Math.ceil((rawMax + 2) / 5) * 5;
+    if (maxVal <= minVal) maxVal = minVal + 5;
+  } else if (metric === 'wind') {
+    const vals = series.map(s => s.wind).filter(v => v !== null);
+    maxVal = Math.max(5, Math.ceil((vals.length ? Math.max(...vals) : 5) / 5) * 5);
+  } else {
+    maxVal = Math.max(10, ...series.map(s => s.acc));
+  }
 
-  // 積算降水量の折れ線グラフ（オレンジ・黄色）
-  ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 4.5;
-  ctx.beginPath();
-  series.forEach((s, i) => {
-    const x = padL + (i + 0.5) * stepX;
-    const y = padT + ch - (s.acc / maxVal) * ch;
-    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-  });
-  ctx.stroke();
+  ctx.strokeStyle = '#1e293b'; ctx.fillStyle = '#cbd5e1'; ctx.font = '24px sans-serif'; ctx.lineWidth = 2;
+  ctx.textAlign = 'left';
+  const unitSuffix = metric === 'temp' ? '℃' : metric === 'wind' ? 'm/s' : 'mm';
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (ch * i / 4);
+    const v = maxVal - (maxVal - minVal) * (i / 4);
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+    const labelStr = (metric === 'temp' ? v.toFixed(1) : Math.round(v)) + unitSuffix;
+    ctx.fillText(labelStr, 6, y + 8);
+  }
 
-    // X軸の日時ラベル（縦の補助線＋棒の中央にピタッと中央揃えで配置）
+  if (metric === 'temp' && minVal < 0 && maxVal > 0) {
+    const zeroY = padT + ch - ((0 - minVal) / (maxVal - minVal)) * ch;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.setLineDash([8, 6]);
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(padL, zeroY); ctx.lineTo(w - padR, zeroY); ctx.stroke();
+    ctx.restore();
+  }
+
+  if (metric === 'rain') {
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
+    series.forEach((s, i) => {
+      const bh = (s.h1 / maxVal) * ch;
+      const x = padL + i * stepX + 1;
+      ctx.fillRect(x, padT + ch - bh, Math.max(2, stepX - 2), bh);
+    });
+
+    ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    series.forEach((s, i) => {
+      const x = padL + (i + 0.5) * stepX;
+      const y = padT + ch - (s.acc / maxVal) * ch;
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  } else {
+    const lineCol = (metric === 'temp') ? '#f97316' : '#38bdf8';
+    ctx.strokeStyle = lineCol; ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    let started = false;
+    series.forEach((s, i) => {
+      const val = (metric === 'temp') ? s.temp : s.wind;
+      if (val === null || val === undefined) { started = false; return; }
+      const x = padL + (i + 0.5) * stepX;
+      const y = padT + ch - ((val - minVal) / (maxVal - minVal)) * ch;
+      if (!started) { ctx.moveTo(x, y); started = true; }
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    series.forEach((s, i) => {
+      const val = (metric === 'temp') ? s.temp : s.wind;
+      if (val === null || val === undefined) return;
+      const x = padL + (i + 0.5) * stepX;
+      const y = padT + ch - ((val - minVal) / (maxVal - minVal)) * ch;
+      ctx.fillStyle = (metric === 'temp') ? col(val) : col(val);
+      ctx.beginPath(); ctx.arc(x, y, 6.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2; ctx.stroke();
+    });
+  }
+
   ctx.textAlign = 'center';
   const interval = Math.ceil(series.length / 6);
+
+  // 風向・風速モード時は各時刻の真下に風向文字を表示
+  if (metric === 'wind') {
+    ctx.font = series.length <= 24 ? 'bold 18px sans-serif' : '15px sans-serif';
+    series.forEach((s, i) => {
+      if (!s.windDirStr) return;
+      const cx = padL + (i + 0.5) * stepX;
+      ctx.fillStyle = (s.wind !== null && s.wind >= 10) ? '#fbbf24' : '#7dd3fc';
+      ctx.fillText(s.windDirStr, cx, padT + ch + 30);
+    });
+  }
+
+  ctx.font = '24px sans-serif';
   series.forEach((s, i) => {
     if (i % interval === 0) {
       const cx = padL + (i + 0.5) * stepX;
-
-      // 縦の薄いグリッド線（棒の真ん中を通るガイド線）
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
       ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(cx, padT);
-      ctx.lineTo(cx, padT + ch);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, padT + ch); ctx.stroke();
 
-      // 底辺の短い目盛り線
       ctx.strokeStyle = '#94a3b8';
       ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(cx, padT + ch);
-      ctx.lineTo(cx, padT + ch + 8);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx, padT + ch); ctx.lineTo(cx, padT + ch + 8); ctx.stroke();
 
-      // 日時テキスト（目盛りの真下に中央揃え）
       ctx.fillStyle = '#e2e8f0';
-      ctx.fillText(s.label, cx, h - 18);
+      ctx.fillText(s.label, cx, h - 16);
     }
   });
-  ctx.textAlign = 'left'; // 次の描画のために左揃えに戻す
-
+  ctx.textAlign = 'left';
 }
 // 保存画像・動画生成の共通シーン描画（メイン描画ロジックをそのまま使って全レイヤーを完全再現）
 function renderExportScene(tctx) {
@@ -2005,34 +2214,59 @@ function renderExportScene(tctx) {
     }
     drawIsobarLayer();
 
-    // 4. 観測所ドット＆降水量バー（2D / 3D両対応）
-    const useDem = document.getElementById('showDem')?.checked;
-    const isFlat = document.getElementById('flatBars')?.checked;
+          // 4. 観測所ドット＆グラフ描画（降水量=2D/3D切替、気温・風向風速=2D・標高による位置ズレなし）
+    // 4. 観測所ドット＆グラフ描画（降水量=2D/3D切替、気温・風向風速=2D・標高ズレなし）
+    const expMetric = getActiveMetric();
+    const isFlat = (expMetric !== 'rain') || document.getElementById('flatBars')?.checked;
     if (table) {
       tctx.fillStyle = '#475569';
       for (const v of Object.values(table)) {
-        const alt = useDem ? (v.alt || 0) : 0;
-        const p = proj(v.lon.at(0) + v.lon.at(1) / 60, v.lat.at(0) + v.lat.at(1) / 60, 0, alt);
+        const p = proj(v.lon.at(0) + v.lon.at(1) / 60, v.lat.at(0) + v.lat.at(1) / 60, 0, 0);
         tctx.fillRect(p.x - 1, p.y - 1, 2, 2);
       }
     }
 
     const currentBars = pts.map(p => {
-      const alt = (isFlat && useDem) ? (p.alt || 0) : 0;
-      const b = proj(p.lon, p.lat, 0, alt);
+      const b = proj(p.lon, p.lat, 0, 0);
+
       const hMm = (!isFlat && p.rain > 0) ? p.rain + 8 : 0;
       const t = isFlat ? b : proj(p.lon, p.lat, hMm, 0);
       return { ...p, b, t };
     }).sort((a, b) => a.b.d - b.b.d);
 
+
+
     if (isFlat) {
       const rad = Math.max(4.5, Math.min(9.5, zoom * 0.18));
       tctx.strokeStyle = 'rgba(15, 23, 42, 0.85)'; tctx.lineWidth = 1.5;
       for (const bar of currentBars) {
-        tctx.fillStyle = col(bar.rain);
-        tctx.beginPath(); tctx.arc(bar.b.x, bar.b.y, rad, 0, Math.PI * 2); tctx.fill(); tctx.stroke();
+        const cVal = col(bar.rain);
+        if (expMetric === 'wind' && bar.windDir >= 1 && bar.windDir <= 16) {
+          const deg = (bar.windDir % 16) * 22.5;
+          const flowRad = ((deg + 180) * Math.PI) / 180;
+          const sz = Math.max(7, Math.min(15, zoom * 0.28));
+          tctx.save();
+          tctx.translate(bar.b.x, bar.b.y);
+          tctx.rotate(flowRad);
+          tctx.fillStyle = cVal;
+          tctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+          tctx.lineWidth = 1.4;
+          tctx.beginPath();
+          tctx.moveTo(0, -sz);
+          tctx.lineTo(sz * 0.68, sz * 0.72);
+          tctx.lineTo(0, sz * 0.28);
+          tctx.lineTo(-sz * 0.68, sz * 0.72);
+          tctx.closePath();
+          tctx.fill();
+          tctx.stroke();
+          tctx.restore();
+        } else {
+          tctx.fillStyle = cVal;
+          tctx.beginPath(); tctx.arc(bar.b.x, bar.b.y, rad, 0, Math.PI * 2); tctx.fill(); tctx.stroke();
+        }
       }
     } else {
+
       const halfW = Math.max(3.4, Math.min(10, zoom * 0.2));
       const tilt = Math.cos(pitch);
       const shade = (hex, amt) => {
@@ -2068,15 +2302,20 @@ function renderExportScene(tctx) {
       tctx.fillStyle = '#38bdf8'; tctx.fillRect(15, 15, 5, 56);
       tctx.fillStyle = '#ffffff'; tctx.fillText(titleText, 32, 54);
     }
-    const items = RAIN_LEVELS.slice().reverse().map(lv => ({ c: lv.color, t: lv.label }));
-    tctx.fillStyle = 'rgba(15, 23, 42, 0.92)'; tctx.fillRect(15, 78, 630, 40);
-    tctx.strokeStyle = '#334155'; tctx.lineWidth = 1; tctx.strokeRect(15, 78, 630, 40);
+    const items = getActiveLevels().slice().reverse().map(lv => ({ c: lv.color, t: lv.label }));
     tctx.font = 'bold 14px sans-serif';
+    const itemWidths = items.map(it => 20 + tctx.measureText(it.t).width + 14);
+    const boxW = Math.max(200, 14 + itemWidths.reduce((a, b) => a + b, 0));
+    tctx.fillStyle = 'rgba(15, 23, 42, 0.92)'; tctx.fillRect(15, 78, boxW, 40);
+    tctx.strokeStyle = '#334155'; tctx.lineWidth = 1; tctx.strokeRect(15, 78, boxW, 40);
+    let curX = 27;
     items.forEach((it, idx) => {
-      const ix = 29 + idx * 88, iy = 93;
-      tctx.fillStyle = it.c; tctx.fillRect(ix, iy, 14, 14);
-      tctx.fillStyle = '#ffffff'; tctx.fillText(it.t, ix + 19, iy + 12);
+      const iy = 93;
+      tctx.fillStyle = it.c; tctx.fillRect(curX, iy, 14, 14);
+      tctx.fillStyle = '#ffffff'; tctx.fillText(it.t, curX + 19, iy + 12);
+      curX += itemWidths.at(idx);
     });
+
     let badgeX = 15;
     for (const [id, barCol, txtCol] of [['sat-time-badge', '#a855f7', '#e2e8f0'], ['pressure-badge', '#fbbf24', '#fde047']]) {
       const bEl = document.getElementById(id);
@@ -2329,11 +2568,9 @@ async function recordTimelapse() {
         framerate: 30
       });
 
-      let frameIndex = 0;
-      const frameDurationUs = Math.round(1000000 / 30);
-
+          // 先に全コマの完成済みフレームをメモリ上へ描画確定させてからエンコードすることでコマ数ブレをゼロにする
+      const snapshotCanvases = [];
       for (let i = 0; i < framesData.length; i++) {
-        if (encError || encoder.state === 'closed') break;
         const fd = framesData.at(i);
         pts = fd.pts;
         activeSatSlot = fd.satSlot;
@@ -2344,27 +2581,42 @@ async function recordTimelapse() {
         if (prsBadgeEl) prsBadgeEl.innerText = fd.pText;
 
         await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-        if (dispVideo && dispVideo.readyState >= 2) {
-          rctx.drawImage(dispVideo, 0, 0, encW, encH);
-          rctx.font = '13px sans-serif';
-          rctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-          rctx.fillText('出典：気象庁ホームページ / 国土地理院', encW - 255, encH - 14);
-        } else {
-          renderExportScene(rctx);
-        }
+        await new Promise(r => setTimeout(r, 60));
 
-        const repeatFrames = (i === framesData.length - 1) ? 30 : 10;
+        const snap = document.createElement('canvas');
+        snap.width = encW;
+        snap.height = encH;
+        const sctx = snap.getContext('2d');
+        if (dispVideo && dispVideo.readyState >= 2) {
+          sctx.drawImage(dispVideo, 0, 0, encW, encH);
+          sctx.font = '13px sans-serif';
+          sctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+          sctx.fillText('出典：気象庁ホームページ / 国土地理院', encW - 255, encH - 14);
+        } else {
+          renderExportScene(sctx);
+        }
+        snapshotCanvases.push(snap);
+      }
+
+      let frameIndex = 0;
+      const frameDurationUs = Math.round(1000000 / 30);
+
+      for (let i = 0; i < snapshotCanvases.length; i++) {
+        if (encError || encoder.state === 'closed') break;
+        const snap = snapshotCanvases.at(i);
+        const repeatFrames = (i === snapshotCanvases.length - 1) ? 30 : 12;
         for (let f = 0; f < repeatFrames; f++) {
-          while (encoder.encodeQueueSize > 5 && !encError && encoder.state !== 'closed') {
+          while (encoder.encodeQueueSize > 4 && !encError && encoder.state !== 'closed') {
             await new Promise(r => setTimeout(r, 15));
           }
           if (encError || encoder.state === 'closed') break;
-          const vf = new VideoFrame(recCanvas, { timestamp: frameIndex * frameDurationUs });
+          const vf = new VideoFrame(snap, { timestamp: frameIndex * frameDurationUs });
           encoder.encode(vf, { keyFrame: f === 0 });
           vf.close();
           frameIndex++;
         }
       }
+
 
       if (encoder.state !== 'closed') {
         await encoder.flush();
@@ -2464,7 +2716,8 @@ if (chartEl) {
     if (!currentChartSeries.length) return;
     const rect = chartEl.getBoundingClientRect();
     const mx = (clientX - rect.left) * (chartEl.width / rect.width);
-    const padL = 105, padR = 40;
+        const mType = currentChartSeries[0]?.metric || getActiveMetric();
+    const padL = 115, padR = 45, padB = (mType === 'wind') ? 105 : 65;
     const cw = chartEl.width - padL - padR;
     const stepX = cw / currentChartSeries.length;
     const idx = Math.floor((mx - padL) / stepX);
@@ -2479,9 +2732,9 @@ if (chartEl) {
 
       cctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
       cctx.lineWidth = 2;
-      cctx.beginPath(); cctx.moveTo(cx, 40); cctx.lineTo(cx, chartEl.height - 65); cctx.stroke();
+      cctx.beginPath(); cctx.moveTo(cx, 40); cctx.lineTo(cx, chartEl.height - padB); cctx.stroke();
 
-      const boxW = 360, boxH = 115;
+      const boxW = 360, boxH = (mType === 'temp') ? 85 : 115;
       const bx = (cx + boxW + 25 > chartEl.width - padR) ? (cx - boxW - 15) : (cx + 15);
       cctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
       cctx.fillRect(bx, 55, boxW, boxH);
@@ -2489,10 +2742,20 @@ if (chartEl) {
 
       cctx.fillStyle = '#ffffff'; cctx.font = 'bold 22px sans-serif';
       cctx.fillText(item.label, bx + 16, 87);
-      cctx.fillStyle = '#38bdf8';
-      cctx.fillText('1時間降水量: ' + item.h1.toFixed(1) + ' mm', bx + 16, 123);
-      cctx.fillStyle = '#f59e0b';
-      cctx.fillText('積算降水量 : ' + item.acc.toFixed(1) + ' mm', bx + 16, 155);
+      if (mType === 'temp') {
+        cctx.fillStyle = '#f97316';
+        cctx.fillText('気温: ' + (item.temp !== null ? item.temp.toFixed(1) + ' ℃' : '欠測'), bx + 16, 123);
+      } else if (mType === 'wind') {
+        cctx.fillStyle = '#38bdf8';
+        cctx.fillText('風速: ' + (item.wind !== null ? item.wind.toFixed(1) + ' m/s' : '欠測'), bx + 16, 123);
+        cctx.fillStyle = '#fbbf24';
+        cctx.fillText('風向: ' + (item.windDirStr || '-'), bx + 16, 155);
+      } else {
+        cctx.fillStyle = '#38bdf8';
+        cctx.fillText('1時間降水量: ' + item.h1.toFixed(1) + ' mm', bx + 16, 123);
+        cctx.fillStyle = '#f59e0b';
+        cctx.fillText('積算降水量 : ' + item.acc.toFixed(1) + ' mm', bx + 16, 155);
+      }
     }
   };
   chartEl.addEventListener('mousemove', e => handleChartHover(e.clientX));
@@ -2503,8 +2766,19 @@ if (chartEl) {
 
 function saveChartCsv() {
   if (!currentChartSeries.length) return;
-  const rows = [['日時', '1時間降水量(mm)', '積算降水量(mm)']];
-  for (const s of currentChartSeries) rows.push([s.label, s.h1.toFixed(1), s.acc.toFixed(1)]);
+  const mType = currentChartSeries[0]?.metric || getActiveMetric();
+  let rows;
+  if (mType === 'temp') {
+    rows = [['日時', '気温(℃)']];
+    for (const s of currentChartSeries) rows.push([s.label, s.temp !== null ? s.temp.toFixed(1) : '']);
+  } else if (mType === 'wind') {
+    rows = [['日時', '風速(m/s)', '風向']];
+    for (const s of currentChartSeries) rows.push([s.label, s.wind !== null ? s.wind.toFixed(1) : '', s.windDirStr || '']);
+  } else {
+    rows = [['日時', '1時間降水量(mm)', '積算降水量(mm)']];
+    for (const s of currentChartSeries) rows.push([s.label, s.h1.toFixed(1), s.acc.toFixed(1)]);
+  }
+
   const csvText = '\uFEFF' + rows.map(r => r.join(',')).join('\r\n');
   const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
@@ -2608,9 +2882,11 @@ function saveChartCsv() {
           if (satBadgeEl) satBadgeEl.innerText = fd.satText;
           if (prsBadgeEl) prsBadgeEl.innerText = fd.pText;
 
-          // 最終コマだけ余韻で1.6秒停止、それ以外は0.42秒の一定テンポでコマ送り
-          const waitMs = (i === framesData.length - 1) ? 1600 : 420;
+                    // OBS等のウィンドウキャプチャが確実に各フレームを拾えるよう描画サイクルを2回同期させてから待機
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const waitMs = (i === framesData.length - 1) ? 1600 : 450;
           await new Promise(r => setTimeout(r, waitMs));
+
         }
       } finally {
         isPlayingLoop = false;
@@ -2629,7 +2905,30 @@ function saveChartCsv() {
       load();
     }
 
+    function onMetricChange() {
+      const m = getActiveMetric();
+      const spanWrap = document.getElementById('span-wrap');
+      if (spanWrap) spanWrap.style.display = (m === 'rain') ? 'flex' : 'none';
+const minSel = document.getElementById('minRainSel');
+      if (minSel) {
+        if (m === 'temp') {
+          if (isWinterSeason()) {
+            minSel.innerHTML = '<option value="-99" selected>すべて</option><option value="-10">-10℃以上</option><option value="-5">-5℃以上</option><option value="0">0℃以上</option><option value="5">5℃以上</option><option value="10">10℃以上</option><option value="15">15℃以上</option><option value="20">20℃以上</option><option value="25">25℃以上(夏日)</option>';
+          } else {
+            minSel.innerHTML = '<option value="-99" selected>すべて</option><option value="15">15℃以上</option><option value="20">20℃以上</option><option value="25">25℃以上(夏日)</option><option value="30">30℃以上(真夏日)</option><option value="35">35℃以上(猛暑日)</option><option value="40">40℃以上</option>';
+          }
+        } else if (m === 'wind') {
+
+          minSel.innerHTML = '<option value="0" selected>すべて</option><option value="4">4m/s以上</option><option value="7">7m/s以上</option><option value="10">10m/s以上</option><option value="15">15m/s以上(強風)</option><option value="20">20m/s以上</option><option value="25">25m/s以上(暴風)</option>';
+        } else {
+          minSel.innerHTML = '<option value="0" selected>すべて</option><option value="5">5mm以上</option><option value="10">10mm以上</option><option value="20">20mm以上</option><option value="30">30mm以上</option><option value="50">50mm以上</option><option value="80">80mm以上</option><option value="100">100mm以上</option><option value="150">150mm以上</option><option value="200">200mm以上</option><option value="250">250mm以上</option><option value="300">300mm以上</option><option value="400">400mm以上</option>';
+        }
+      }
+      load();
+    }
+
     function onSpanChange() {
+
       const isCustom = document.getElementById('spanSel')?.value === 'custom';
       const box = document.getElementById('customHoursBox');
       if (box) box.style.display = isCustom ? 'inline-flex' : 'none';
@@ -2637,8 +2936,17 @@ function saveChartCsv() {
     }
 
 
+    // 操作（クリック・ドラッグ・ホイール・タッチ・ウィンドウリサイズ・チェックボックス切替）時に再描画
+    ['mousedown', 'mousemove', 'mouseup', 'wheel', 'touchstart', 'touchmove', 'touchend'].forEach(ev => {
+      c.addEventListener(ev, requestDraw, { passive: true });
+    });
+    window.addEventListener('resize', requestDraw);
+    document.querySelectorAll('#info input, #info select, #info button').forEach(el => {
+      el.addEventListener('change', requestDraw);
+      el.addEventListener('click', requestDraw);
+    });
 
-    draw();
+    requestDraw();
     load();
 
   </script>
