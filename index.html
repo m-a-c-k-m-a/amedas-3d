@@ -244,7 +244,8 @@
     <div style="display:flex; align-items:center; gap:6px; margin-left:auto;">
       <!-- トップ10（リストは上方向にポップアップ展開するため枠の高さは増えない） -->
       <div id="rank-box" style="position:relative; display:flex; align-items:center; gap:6px; background:#1e293b; border:1px solid #475569; border-radius:5px; padding:3px 8px; font-size:12px;">
-        <div id="rank-list" style="display:none; position:absolute; bottom:calc(100% + 8px); right:0; width:250px; max-height:55vh; overflow-y:auto; background:rgba(15,23,42,0.96); border:1px solid #475569; border-radius:8px; padding:8px 10px; box-shadow:0 6px 20px rgba(0,0,0,0.75); z-index:40;"></div>
+        <div id="rank-list" style="display:none; position:absolute; bottom:calc(100% + 8px); right:0; width:330px; max-width:92vw; max-height:70vh; overflow-y:auto; background:rgba(15,23,42,0.97); border:1px solid #475569; border-radius:10px; padding:12px 14px; font-size:14px; box-shadow:0 8px 28px rgba(0,0,0,0.8); z-index:40;"></div>
+
         <span style="font-weight:bold; color:#38bdf8; white-space:nowrap;">トップ10</span>
         <button onclick="const b=document.getElementById('rank-list'); const hide=b.style.display!=='none'; b.style.display=hide?'none':'block'; this.innerText=hide?'▲':'▼';" style="background:#334155; padding:2px 7px; font-size:11px; margin:0;">▲</button>
       </div>
@@ -1663,50 +1664,64 @@ const RANK_PREF = {
 };
 
 let rankAsc = false;
+let onlyTop10Mode = false;
+
 function toggleRankOrder() {
   rankAsc = !rankAsc;
-  updateRanking();
+  applyFilter();
 }
 
-function updateRanking() {
-  const listEl = document.getElementById('rank-list');
-  if (!listEl) return;
+function toggleOnlyTop10() {
+  onlyTop10Mode = !onlyTop10Mode;
+  applyFilter();
+}
 
+function updateRanking(sourcePts) {
+  const listEl = document.getElementById('rank-list');
+  if (!listEl) return [];
+
+  const targetList = sourcePts || pts;
   const m = getActiveMetric();
-  const sorted = pts.slice().sort((a, b) => rankAsc ? (a.rain - b.rain) : (b.rain - a.rain));
+  const sorted = targetList.slice().sort((a, b) => rankAsc ? (a.rain - b.rain) : (b.rain - a.rain));
   const top10 = sorted.slice(0, 10);
 
   if (top10.length === 0) {
-    listEl.innerHTML = '<div style="color:#94a3b8; padding:4px 0;">観測データなし</div>';
-    return;
+    listEl.innerHTML = '<div style="color:#94a3b8; padding:6px 0;">観測データなし</div>';
+    window._top10Stations = [];
+    return [];
   }
 
   const orderLabel = (m === 'tempDiff')
-    ? (rankAsc ? '▼ 前日より冷え込んだ順' : '▲ 前日より上がった順')
+    ? (rankAsc ? '▼ 冷え込み順' : '▲ 上昇順')
     : (m === 'temp')
-    ? (rankAsc ? '▼ 気温が低い順' : '▲ 気温が高い順')
+    ? (rankAsc ? '▼ 低い順' : '▲ 高い順')
     : (rankAsc ? '▼ 少ない順' : '▲ 多い順');
 
-  const headerHtml = '<div style="display:flex; justify-content:space-between; align-items:center; padding-bottom:6px; margin-bottom:4px; border-bottom:1px solid #475569;">'
-    + '<span style="font-size:11px; color:#94a3b8;">並び順</span>'
-    + '<button onclick="event.stopPropagation(); toggleRankOrder();" style="background:#0284c7; border:none; color:#fff; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:bold; cursor:pointer;">' + orderLabel + '</button>'
+  const onlyBtnBg = onlyTop10Mode ? '#dc2626' : '#334155';
+  const onlyBtnLabel = onlyTop10Mode ? '★ 10地点のみ表示中' : '地図を10地点のみ表示';
+
+  const headerHtml = '<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; padding-bottom:8px; margin-bottom:6px; border-bottom:1px solid #475569; flex-wrap:wrap;">'
+    + '<button onclick="event.stopPropagation(); toggleRankOrder();" style="background:#0284c7; border:none; color:#fff; padding:4px 9px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer;">' + orderLabel + '</button>'
+    + '<button onclick="event.stopPropagation(); toggleOnlyTop10();" style="background:' + onlyBtnBg + '; border:1px solid #64748b; color:#fff; padding:4px 9px; border-radius:5px; font-size:12px; font-weight:bold; cursor:pointer;">' + onlyBtnLabel + '</button>'
     + '</div>';
 
   listEl.innerHTML = headerHtml + top10.map((p, idx) => {
     const badgeColor = col(p.rain);
     const pref = RANK_PREF[String(p.id).slice(0, 2)];
-    const prefTag = pref ? '<span style="color:#94a3b8; font-size:10px; margin-left:3px;">(' + pref + ')</span>' : '';
-    return '<div onclick="openTopStation(' + idx + ')" style="display:flex; justify-content:space-between; align-items:center; padding:5px 6px; border-bottom:1px solid rgba(51,65,85,0.6); cursor:pointer; border-radius:4px;" onmouseover="this.style.background=\'rgba(56,189,248,0.18)\'" onmouseout="this.style.background=\'transparent\'">'
-      + '<span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:150px;">'
-      + '<b style="color:#94a3b8; margin-right:4px;">' + (idx + 1) + '.</b>'
-      + '<span style="color:#f8fafc;">' + p.name + '</span>' + prefTag
+    const prefTag = pref ? '<span style="color:#94a3b8; font-size:12px; margin-left:4px;">(' + pref + ')</span>' : '';
+    return '<div onclick="openTopStation(' + idx + ')" style="display:flex; justify-content:space-between; align-items:center; padding:7px 8px; border-bottom:1px solid rgba(51,65,85,0.65); cursor:pointer; border-radius:5px;" onmouseover="this.style.background=\'rgba(56,189,248,0.2)\'" onmouseout="this.style.background=\'transparent\'">'
+      + '<span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:215px;">'
+      + '<b style="color:#94a3b8; margin-right:6px;">' + (idx + 1) + '.</b>'
+      + '<span style="color:#f8fafc; font-weight:500;">' + p.name + '</span>' + prefTag
       + '</span>'
-      + '<b style="color:' + badgeColor + '; white-space:nowrap; margin-left:6px;">' + (m === 'tempDiff' && p.rain > 0 ? '+' : '') + p.rain.toFixed(1) + ((m === 'temp' || m === 'tempDiff') ? '℃' : m === 'wind' ? 'm/s' : 'mm') + '</b>'
+      + '<b style="color:' + badgeColor + '; white-space:nowrap; margin-left:8px; font-size:15px;">' + (m === 'tempDiff' && p.rain > 0 ? '+' : '') + p.rain.toFixed(1) + ((m === 'temp' || m === 'tempDiff') ? '℃' : m === 'wind' ? 'm/s' : 'mm') + '</b>'
       + '</div>';
   }).join('');
 
   window._top10Stations = top10;
+  return top10;
 }
+
 
 function openTopStation(idx) {
   const st = window._top10Stations?.at(idx);
@@ -1720,18 +1735,24 @@ function applyFilter() {
   const m = getActiveMetric();
   const isAll = (rawVal === '0' || rawVal === '-99' || m === 'none');
 
+  let filtered;
   if (rawVal.startsWith('le')) {
     const maxVal = Number(rawVal.slice(2));
-    pts = allPts.filter(p => p.rain <= maxVal);
+    filtered = allPts.filter(p => p.rain <= maxVal);
   } else {
     const minVal = Number(rawVal);
-    pts = allPts.filter(p => p.rain >= minVal);
+    filtered = allPts.filter(p => p.rain >= minVal);
   }
-  updateRanking();
+
+  const top10 = updateRanking(filtered);
+  pts = (onlyTop10Mode && m !== 'none') ? top10 : filtered;
 
   const bannerEl = document.getElementById('banner-title');
   if (bannerEl && window._baseBannerTitle) {
-    bannerEl.innerText = window._baseBannerTitle + (!isAll && selLabel ? '（' + selLabel + '）' : '');
+    const tags = [];
+    if (!isAll && selLabel) tags.push(selLabel);
+    if (onlyTop10Mode && m !== 'none') tags.push('トップ10地点');
+    bannerEl.innerText = window._baseBannerTitle + (tags.length ? '（' + tags.join('・') + '）' : '');
   }
   requestDraw();
 }
