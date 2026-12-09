@@ -166,9 +166,9 @@
         </span>
 
       </div>
-
       <div class="row" style="margin:0; gap:3px;">
         <label>基準:</label>
+        <input type="date" id="baseDateInput" onchange="onDateChange()" title="過去の日付を指定（直近約1週間〜10日以内）" style="padding:2px 4px; font-size:12px; border-radius:4px; border:1px solid #475569; background:#1e293b; color:#fff; color-scheme:dark;">
         <button class="sub" onfocus="this.blur()" onclick="stepHour(1)" title="1時間前へ" style="padding:3px 6px;">◀</button>
         <select id="baseHourSel" onchange="this.blur(); load();" style="padding:3px 5px;"></select>
         <button class="sub" onfocus="this.blur()" onclick="stepHour(-1)" title="1時間後へ" style="padding:3px 6px;">▶</button>
@@ -1765,41 +1765,60 @@ function applyFilter() {
       if (ov) ov.style.display = show ? 'flex' : 'none';
     }
 
-    let loadGen = 0;
+        let loadGen = 0;
     async function load() {
       const myGen = ++loadGen;
       const el = document.getElementById('time');
       el.innerHTML = '<span style="display:inline-flex; align-items:center; gap:5px;"><span class="spinner" style="width:10px; height:10px; border-width:2px;"></span>取得中...</span>';
       if (!isRecording) setLoading(true, '気象庁データ取得中...');
       try {
-
         const S = String.fromCharCode(47);
         const BASE = ['https:', '', 'www.jma.go.jp', 'bosai', 'amedas', ''].join(S);
+        const pad2 = function(n) { return String(n).padStart(2, '0'); };
 
-        // 1. 最新時刻の取得と基準プルダウンの生成
+        // 1. 最新時刻の取得と日付・基準プルダウンの生成
         const timeRes = await fetch(BASE + 'data' + S + 'latest_time.txt?t=' + Date.now());
         const latestDt = new Date((await timeRes.text()).trim());
 
-              const baseSel = document.getElementById('baseHourSel');
-        if (baseSel && baseSel.options.length <= 2) {
+        const dateInp = document.getElementById('baseDateInput');
+        const todayStr = latestDt.getFullYear() + '-' + pad2(latestDt.getMonth() + 1) + '-' + pad2(latestDt.getDate());
+        if (dateInp) {
+          dateInp.max = todayStr;
+          if (!dateInp.value) dateInp.value = todayStr;
+        }
 
-          if (baseSel.options.length === 0) {
+        const selDateStr = (dateInp && dateInp.value) ? dateInp.value : todayStr;
+        const isToday = (selDateStr === todayStr);
+        const baseSel = document.getElementById('baseHourSel');
+
+        if (baseSel && baseSel.dataset.builtDate !== selDateStr) {
+          baseSel.dataset.builtDate = selDateStr;
+          baseSel.innerHTML = '';
+          if (isToday) {
             baseSel.innerHTML = '<option value="latest">現在（最新）</option>';
-          }
-          const p = n => String(n).padStart(2, '0');
-          for (let h = 0; h < 24; h++) {
-            const d = new Date(latestDt.getTime() - h * 3600000);
-            d.setMinutes(0, 0, 0);
-            if (d > latestDt) continue;
-            const opt = document.createElement('option');
-            opt.value = d.getTime();
-            opt.text = p(d.getDate()) + '日 ' + p(d.getHours()) + ':00まで';
-            baseSel.appendChild(opt);
+            for (let h = 0; h < 24; h++) {
+              const d = new Date(latestDt.getTime() - h * 3600000);
+              d.setMinutes(0, 0, 0);
+              if (d > latestDt) continue;
+              const opt = document.createElement('option');
+              opt.value = d.getTime();
+              opt.text = pad2(d.getDate()) + '日 ' + pad2(d.getHours()) + ':00まで';
+              baseSel.appendChild(opt);
+            }
+          } else {
+            const parts = selDateStr.split('-').map(Number);
+            for (let h = 23; h >= 0; h--) {
+              const d = new Date(parts[0], parts[1] - 1, parts[2], h, 0, 0);
+              const opt = document.createElement('option');
+              opt.value = d.getTime();
+              opt.text = pad2(d.getDate()) + '日 ' + pad2(d.getHours()) + ':00まで';
+              baseSel.appendChild(opt);
+            }
+            baseSel.selectedIndex = 0;
           }
         }
 
-        // 2. 選択された基準時刻と期間(24/48/72h)を決定
-  // 2. 選択された基準時刻と期間(10分、1〜72h)を決定
+        // 2. 選択された基準時刻と期間を決定
         const targetDt = (baseSel && baseSel.value !== 'latest') ? new Date(Number(baseSel.value)) : latestDt;
         currentTargetDt = targetDt;
         if (radarTimes.length === 0) fetchRadarTimes(); else updateRadarTarget();
@@ -1811,107 +1830,157 @@ function applyFilter() {
         const spanHours = is10m ? 0 : Math.max(1, Math.min(72, Number(spanRaw === 'custom' ? document.getElementById('customHoursInput')?.value : spanRaw) || 1));
         refreshRainLevels(spanHours, is10m);
 
-        const p = n => String(n).padStart(2, '0');
-        const fmtYmd = d => d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + p(d.getHours()) + p(Math.floor(d.getMinutes() / 10) * 10) + '00';
-
-        // 24h / 3h / 1h / 10m の組み合わせリストを作成して最短で取得
-        const fetchPlan = [];
-        if (is10m) {
-          fetchPlan.push({ dt: targetDt, field: 'precipitation10m' });
-        } else {
-          let rem = spanHours;
-          let cursor = new Date(targetDt.getTime());
-          while (rem >= 24) {
-            fetchPlan.push({ dt: new Date(cursor), field: 'precipitation24h' });
-            cursor = new Date(cursor.getTime() - 24 * 3600000);
-            rem -= 24;
-          }
-          while (rem >= 3) {
-            fetchPlan.push({ dt: new Date(cursor), field: 'precipitation3h' });
-            cursor = new Date(cursor.getTime() - 3 * 3600000);
-            rem -= 3;
-          }
-          while (rem >= 1) {
-            fetchPlan.push({ dt: new Date(cursor), field: 'precipitation1h' });
-            cursor = new Date(cursor.getTime() - 1 * 3600000);
-            rem -= 1;
-          }
+        const metric = getActiveMetric();
+        if (!table) {
+          table = await fetch(BASE + 'const' + S + 'amedastable.json').then(function(r) { return r.json(); });
         }
 
-                       const metric = getActiveMetric();
-        const activePlan = (metric === 'none') ? []
-          : (metric === 'tempDiff') ? [{ dt: targetDt, field: 'temp' }, { dt: new Date(targetDt.getTime() - 24 * 3600000), field: 'temp' }]
-          : (metric === 'rain') ? fetchPlan
-          : [{ dt: targetDt, field: metric }];
-
-        // 3. 観測所テーブルと必要な時刻のJSONを並列取得
-        const promises = [
-          table ? Promise.resolve(table) : fetch(BASE + 'const' + S + 'amedastable.json').then(r => r.json()),
-          ...activePlan.map(item => fetch(BASE + 'data' + S + 'map' + S + fmtYmd(item.dt) + '.json').then(r => r.ok ? r.json() : {}))
-        ];
-        const results = await Promise.all(promises);
-        if (myGen !== loadGen) return;
-        table = results.at(0);
-        const maps = results.slice(1);
-
-        // 4. 観測所ごとに値を抽出（降水量 / 気温 / 気温偏差 / 風向・風速 / なし）
+        const diffDays = (latestDt.getTime() - targetDt.getTime()) / (24 * 3600000);
+        const useLocalBridge = (diffDays >= 8.5);
         allPts = [];
-        for (const [id, v] of Object.entries(table)) {
-          if (metric === 'none') {
-            break;
-          } else if (metric === 'temp') {
-            const tVal = maps[0]?.[id]?.temp?.at(0);
-            if (tVal !== null && tVal !== undefined) {
-              allPts.push({
-                id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0,
-                rain: Math.round(tVal * 10) / 10,
-                lon: v.lon.at(0) + v.lon.at(1) / 60, lat: v.lat.at(0) + v.lat.at(1) / 60
-              });
-            }
-          } else if (metric === 'tempDiff') {
-            const tNow = maps[0]?.[id]?.temp?.at(0);
-            const tPrev = maps[1]?.[id]?.temp?.at(0);
-            if (tNow !== null && tNow !== undefined && tPrev !== null && tPrev !== undefined) {
-              allPts.push({
-                id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0,
-                rain: Math.round((tNow - tPrev) * 10) / 10,
-                curTemp: Math.round(tNow * 10) / 10,
-                lon: v.lon.at(0) + v.lon.at(1) / 60, lat: v.lat.at(0) + v.lat.at(1) / 60
-              });
-            }
-          } else if (metric === 'wind') {
+        if (metric === 'none') {
+          // アメダス非表示
+        } else if (useLocalBridge) {
+          // 10日以上前：ローカルPython中継サーバーから気象庁公式実測値を取得
+          setLoading(true, '気象庁過去アーカイブ取得中（初回は数十秒かかります）...');
+          const bridgeBase = 'http:' + S + S + '127.0.0.1:8765' + S + 'jma_past?dt=';
+          const fmtBridge = function(d) {
+            return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + '-' + pad2(d.getHours());
+          };
 
-            const wVal = maps[0]?.[id]?.wind?.at(0);
-            const wDir = maps[0]?.[id]?.windDirection?.at(0) || 0;
-            if (wVal !== null && wVal !== undefined && wVal >= 1.0) {
-              allPts.push({
-                id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0,
-                rain: Math.round(wVal * 10) / 10, windDir: wDir,
-                lon: v.lon.at(0) + v.lon.at(1) / 60, lat: v.lat.at(0) + v.lat.at(1) / 60
-              });
-            }
+          const needHours = [];
+          if (metric === 'rain') {
+            const hrs = Math.max(1, spanHours);
+            for (let i = 0; i < hrs; i++) needHours.push(new Date(targetDt.getTime() - i * 3600000));
+          } else if (metric === 'tempDiff') {
+            needHours.push(targetDt, new Date(targetDt.getTime() - 24 * 3600000));
           } else {
-            let total = 0;
-            maps.forEach((m, idx) => {
-              const field = activePlan.at(idx).field;
-              const val = m[id]?.[field]?.at(0);
-              if (val !== null && val !== undefined) total += val;
-            });
-            if (total > 0) {
-              allPts.push({
-                id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0,
-                rain: Math.round(total * 10) / 10,
-                lon: v.lon.at(0) + v.lon.at(1) / 60, lat: v.lat.at(0) + v.lat.at(1) / 60
+            needHours.push(targetDt);
+          }
+
+          const pastMaps = [];
+          for (let i = 0; i < needHours.length; i++) {
+            const res = await fetch(bridgeBase + fmtBridge(needHours[i])).catch(function() { return null; });
+            if (!res || !res.ok) {
+              throw new Error('過去データ取得にはPCで jma_bridge.py の起動が必要です');
+            }
+            const js = await res.json();
+            if (!js.ok) throw new Error(js.error || '過去データ取得エラー');
+            pastMaps.push(js.data);
+          }
+          if (myGen !== loadGen) return;
+
+          for (const [id, v] of Object.entries(table)) {
+            const lon = v.lon.at(0) + v.lon.at(1) / 60;
+            const lat = v.lat.at(0) + v.lat.at(1) / 60;
+            if (metric === 'temp') {
+              const tVal = pastMaps[0]?.[id]?.temp;
+              if (tVal !== null && tVal !== undefined) {
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(tVal * 10) / 10, lon, lat });
+              }
+            } else if (metric === 'tempDiff') {
+              const tNow = pastMaps[0]?.[id]?.temp;
+              const tPrev = pastMaps[1]?.[id]?.temp;
+              if (tNow !== null && tNow !== undefined && tPrev !== null && tPrev !== undefined) {
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round((tNow - tPrev) * 10) / 10, curTemp: Math.round(tNow * 10) / 10, lon, lat });
+              }
+            } else if (metric === 'wind') {
+              const wVal = pastMaps[0]?.[id]?.wind;
+              const wDir = pastMaps[0]?.[id]?.wdir || 0;
+              if (wVal !== null && wVal !== undefined && wVal >= 1.0) {
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(wVal * 10) / 10, windDir: wDir, lon, lat });
+              }
+            } else {
+              let total = 0;
+              pastMaps.forEach(function(m) {
+                const val = m[id]?.rain;
+                if (val !== null && val !== undefined) total += val;
               });
+              if (total > 0) {
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(total * 10) / 10, lon, lat });
+              }
+            }
+          }
+        } else {
+          // 直近9日以内：気象庁リアルタイムJSONから高速取得
+          const fmtYmd = function(d) {
+            return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + pad2(d.getHours()) + pad2(Math.floor(d.getMinutes() / 10) * 10) + '00';
+          };
+          const fetchPlan = [];
+          if (is10m) {
+            fetchPlan.push({ dt: targetDt, field: 'precipitation10m' });
+          } else {
+            let rem = spanHours;
+            let cursor = new Date(targetDt.getTime());
+            while (rem >= 24) {
+              fetchPlan.push({ dt: new Date(cursor), field: 'precipitation24h' });
+              cursor = new Date(cursor.getTime() - 24 * 3600000);
+              rem -= 24;
+            }
+            while (rem >= 3) {
+              fetchPlan.push({ dt: new Date(cursor), field: 'precipitation3h' });
+              cursor = new Date(cursor.getTime() - 3 * 3600000);
+              rem -= 3;
+            }
+            while (rem >= 1) {
+              fetchPlan.push({ dt: new Date(cursor), field: 'precipitation1h' });
+              cursor = new Date(cursor.getTime() - 1 * 3600000);
+              rem -= 1;
+            }
+          }
+
+          const activePlan = (metric === 'tempDiff') ? [{ dt: targetDt, field: 'temp' }, { dt: new Date(targetDt.getTime() - 24 * 3600000), field: 'temp' }]
+            : (metric === 'rain') ? fetchPlan
+            : [{ dt: targetDt, field: metric }];
+
+          const maps = await Promise.all(activePlan.map(function(item) {
+            return fetch(BASE + 'data' + S + 'map' + S + fmtYmd(item.dt) + '.json').then(function(r) { return r.ok ? r.json() : {}; });
+          }));
+          if (myGen !== loadGen) return;
+
+          for (const [id, v] of Object.entries(table)) {
+            const lon = v.lon.at(0) + v.lon.at(1) / 60;
+            const lat = v.lat.at(0) + v.lat.at(1) / 60;
+            if (metric === 'temp') {
+              const tVal = maps[0]?.[id]?.temp?.at(0);
+              if (tVal !== null && tVal !== undefined) {
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(tVal * 10) / 10, lon, lat });
+              }
+            } else if (metric === 'tempDiff') {
+              const tNow = maps[0]?.[id]?.temp?.at(0);
+              const tPrev = maps[1]?.[id]?.temp?.at(0);
+              if (tNow !== null && tNow !== undefined && tPrev !== null && tPrev !== undefined) {
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round((tNow - tPrev) * 10) / 10, curTemp: Math.round(tNow * 10) / 10, lon, lat });
+              }
+            } else if (metric === 'wind') {
+              const wVal = maps[0]?.[id]?.wind?.at(0);
+              const wDir = maps[0]?.[id]?.windDirection?.at(0) || 0;
+              if (wVal !== null && wVal !== undefined && wVal >= 1.0) {
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(wVal * 10) / 10, windDir: wDir, lon, lat });
+              }
+            } else {
+              let total = 0;
+              maps.forEach(function(m, idx) {
+                const field = activePlan.at(idx).field;
+                const val = m[id]?.[field]?.at(0);
+                if (val !== null && val !== undefined) total += val;
+              });
+              if (total > 0) {
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(total * 10) / 10, lon, lat });
+              }
             }
           }
         }
 
+        const bYear = targetDt.getFullYear();
+        const bMonth = targetDt.getMonth() + 1;
         const bDay = targetDt.getDate();
-        const bHour = String(targetDt.getHours()).padStart(2, '0');
-        const bMin = String(Math.floor(targetDt.getMinutes() / 10) * 10).padStart(2, '0');
-        const timeStr = (baseSel && baseSel.value !== 'latest') ? (bDay + '日' + bHour + '時') : (bDay + '日' + bHour + '時' + bMin + '分');
-                if (metric === 'none') {
+        const bHour = pad2(targetDt.getHours());
+        const bMin = pad2(Math.floor(targetDt.getMinutes() / 10) * 10);
+        const datePrefix = isToday ? '' : (bYear + '年' + bMonth + '月');
+        const timeStr = (baseSel && baseSel.value !== 'latest') ? (datePrefix + bDay + '日' + bHour + '時') : (bDay + '日' + bHour + '時' + bMin + '分');
+
+        if (metric === 'none') {
           window._baseBannerTitle = timeStr + 'の気象概況';
         } else if (metric === 'temp') {
           window._baseBannerTitle = timeStr + 'の気温分布（℃）';
@@ -1924,7 +1993,6 @@ function applyFilter() {
           window._baseBannerTitle = timeStr + 'までの' + spanLabel;
         }
         document.getElementById('banner-title').innerText = window._baseBannerTitle;
-
         el.innerText = (metric === 'none') ? 'アメダス非表示中' : ('観測地点: ' + allPts.length + 'ヶ所');
 
         applyFilter();
@@ -1936,8 +2004,6 @@ function applyFilter() {
         console.error(e);
       }
     }
-
-
 
         // 2. 選択された基準時刻と期間(24/48/72h)を決定
 
@@ -2069,51 +2135,97 @@ async function openStationChart(station) {
       : (sVal === '10m' ? 0 : sVal === 'custom' ? Math.max(1, Math.min(72, Number(document.getElementById('customHoursInput')?.value) || 24)) : Number(sVal));
     const hours = rawHours <= 5 ? 6 : rawHours;
 
-    const base = ['https:', '', 'www.jma.go.jp', 'bosai', 'amedas', 'data', 'point', stId, ''].join(S);
     const baseSel = document.getElementById('baseHourSel');
     const timeRes = await fetch(['https:', '', 'www.jma.go.jp', 'bosai', 'amedas', 'data', 'latest_time.txt?t=' + Date.now()].join(S));
     const realLatest = new Date((await timeRes.text()).trim());
     const latestDt = (baseSel && baseSel.value !== 'latest') ? new Date(Number(baseSel.value)) : realLatest;
 
-        // 気温モード時は前日(24時間前)比較用に48時間分を取得
+    const pad2 = function(n) { return String(n).padStart(2, '0'); };
     const fetchHours = (chartMetric === 'temp') ? (hours + 24) : hours;
-    const p = n => String(n).padStart(2, '0');
-    const urls = new Set();
-    for (let h = 0; h <= fetchHours; h += 3) {
-      const d = new Date(latestDt.getTime() - h * 3600000);
-      const blk = p(Math.floor(d.getHours() / 3) * 3);
-      const ymd = d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate());
-      urls.add(base + ymd + '_' + blk + '.json');
-    }
-
-    const resList = await Promise.all([...urls].map(u => fetch(u).then(r => r.ok ? r.json() : {}).catch(() => ({}))));
-    const merged = Object.assign({}, ...resList);
-
+    const diffDays = (realLatest.getTime() - latestDt.getTime()) / (24 * 3600000);
+    const useLocalBridge = (diffDays >= 8.5);
     const series = [];
-    for (let h = hours - 1; h >= 0; h--) {
-      const d = new Date(latestDt.getTime() - h * 3600000);
-      const key = d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + p(d.getHours()) + '0000';
-      const rec = merged[key] || {};
 
-      const dPrev = new Date(d.getTime() - 24 * 3600000);
-      const prevKey = dPrev.getFullYear() + p(dPrev.getMonth() + 1) + p(dPrev.getDate()) + p(dPrev.getHours()) + '0000';
-      const prevTempVal = merged[prevKey]?.temp?.at(0);
-
-      const rVal = rec.precipitation1h?.at(0);
-      const tVal = rec.temp?.at(0);
-      const wVal = rec.wind?.at(0);
-      const dVal = rec.windDirection?.at(0);
-      series.push({
-        metric,
-        label: d.getDate() + '日 ' + p(d.getHours()) + '時',
-        h1: (rVal !== null && rVal !== undefined) ? rVal : 0,
-        temp: (tVal !== null && tVal !== undefined) ? tVal : null,
-        prevTemp: (prevTempVal !== null && prevTempVal !== undefined) ? prevTempVal : null,
-        wind: (wVal !== null && wVal !== undefined) ? wVal : null,
-        windDir: (dVal !== null && dVal !== undefined) ? dVal : 0,
-        windDirStr: (dVal !== null && dVal !== undefined) ? (WIND_DIR_NAMES[dVal] || '') : ''
+    if (useLocalBridge) {
+      // 10日以上前：Python中継サーバーから過去の公式実測値を取得
+      const bridgeBase = 'http:' + S + S + '127.0.0.1:8765' + S + 'jma_past?dt=';
+      const fmtBridge = function(d) {
+        return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + '-' + pad2(d.getHours());
+      };
+      const reqDates = [];
+      for (let h = fetchHours - 1; h >= 0; h--) {
+        reqDates.push(new Date(latestDt.getTime() - h * 3600000));
+      }
+      const resList = await Promise.all(reqDates.map(function(d) {
+        return fetch(bridgeBase + fmtBridge(d)).then(function(r) { return r.ok ? r.json() : null; }).catch(function() { return null; });
+      }));
+      const pastByKey = {};
+      reqDates.forEach(function(d, idx) {
+        pastByKey[fmtBridge(d)] = resList[idx]?.data?.[stId] || {};
       });
+
+      for (let h = hours - 1; h >= 0; h--) {
+        const d = new Date(latestDt.getTime() - h * 3600000);
+        const rec = pastByKey[fmtBridge(d)] || {};
+        const dPrev = new Date(d.getTime() - 24 * 3600000);
+        const prevRec = pastByKey[fmtBridge(dPrev)] || {};
+
+        const rVal = rec.rain;
+        const tVal = rec.temp;
+        const prevTempVal = prevRec.temp;
+        const wVal = rec.wind;
+        const dVal = rec.wdir;
+        series.push({
+          metric: chartMetric,
+          label: d.getDate() + '日 ' + pad2(d.getHours()) + '時',
+          h1: (rVal !== null && rVal !== undefined) ? rVal : 0,
+          temp: (tVal !== null && tVal !== undefined) ? tVal : null,
+          prevTemp: (prevTempVal !== null && prevTempVal !== undefined) ? prevTempVal : null,
+          wind: (wVal !== null && wVal !== undefined) ? wVal : null,
+          windDir: (dVal !== null && dVal !== undefined) ? dVal : 0,
+          windDirStr: (dVal !== null && dVal !== undefined) ? (WIND_DIR_NAMES[dVal] || '') : ''
+        });
+      }
+    } else {
+      // 直近9日以内：気象庁リアルタイムJSONから取得
+      const base = ['https:', '', 'www.jma.go.jp', 'bosai', 'amedas', 'data', 'point', stId, ''].join(S);
+      const urls = new Set();
+      for (let h = 0; h <= fetchHours; h += 3) {
+        const d = new Date(latestDt.getTime() - h * 3600000);
+        const blk = pad2(Math.floor(d.getHours() / 3) * 3);
+        const ymd = d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate());
+        urls.add(base + ymd + '_' + blk + '.json');
+      }
+      const resList = await Promise.all([...urls].map(function(u) {
+        return fetch(u).then(function(r) { return r.ok ? r.json() : {}; }).catch(function() { return {}; });
+      }));
+      const merged = Object.assign({}, ...resList);
+
+      for (let h = hours - 1; h >= 0; h--) {
+        const d = new Date(latestDt.getTime() - h * 3600000);
+        const key = d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + pad2(d.getHours()) + '0000';
+        const rec = merged[key] || {};
+        const dPrev = new Date(d.getTime() - 24 * 3600000);
+        const prevKey = dPrev.getFullYear() + pad2(dPrev.getMonth() + 1) + pad2(dPrev.getDate()) + pad2(dPrev.getHours()) + '0000';
+        const prevTempVal = merged[prevKey]?.temp?.at(0);
+
+        const rVal = rec.precipitation1h?.at(0);
+        const tVal = rec.temp?.at(0);
+        const wVal = rec.wind?.at(0);
+        const dVal = rec.windDirection?.at(0);
+        series.push({
+          metric: chartMetric,
+          label: d.getDate() + '日 ' + pad2(d.getHours()) + '時',
+          h1: (rVal !== null && rVal !== undefined) ? rVal : 0,
+          temp: (tVal !== null && tVal !== undefined) ? tVal : null,
+          prevTemp: (prevTempVal !== null && prevTempVal !== undefined) ? prevTempVal : null,
+          wind: (wVal !== null && wVal !== undefined) ? wVal : null,
+          windDir: (dVal !== null && dVal !== undefined) ? dVal : 0,
+          windDirStr: (dVal !== null && dVal !== undefined) ? (WIND_DIR_NAMES[dVal] || '') : ''
+        });
+      }
     }
+
 
 
     let acc = 0;
@@ -3046,12 +3158,27 @@ function saveChartCsv() {
       }
     }
 
+    function onDateChange() {
+      const baseSel = document.getElementById('baseHourSel');
+      if (baseSel) baseSel.dataset.builtDate = '';
+      load();
+    }
+
     function reloadAllData() {
-      radarTimes = [];
-      satTimes = [];
+      const dateInp = document.getElementById('baseDateInput');
+      const baseSel = document.getElementById('baseHourSel');
+      if (dateInp) dateInp.value = '';
+      if (baseSel) {
+        baseSel.dataset.builtDate = '';
+        baseSel.innerHTML = '';
+      }
+      radarTimes = new Array();
+      satTimes = new Array();
       pressureData = null;
       load();
     }
+
+
 
        function onMetricChange() {
       const m = getActiveMetric();

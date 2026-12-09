@@ -1,0 +1,180 @@
+import json, os, re, urllib.request
+from datetime import datetime, timedelta
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlparse, parse_qs
+from concurrent.futures import ThreadPoolExecutor
+
+S = chr(47)
+JMA_HOST = "https:" + S + S + "www.data.jma.go.jp"
+AMEDAS_HOST = "https:" + S + S + "www.jma.go.jp"
+META_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jma_station_meta.json")
+CACHE = {}
+ST_META = None
+
+WIND_MAP = {
+    "静穏": 0, "北北東": 1, "北東": 2, "東北東": 3, "東": 4, "東南東": 5,
+    "南東": 6, "南南東": 7, "南": 8, "南南西": 9, "南西": 10, "西南西": 11,
+    "西": 12, "西北西": 13, "北西": 14, "北北西": 15, "北": 16
+}
+
+def fetch_pref_stations(prec_no):
+    path = "stats" + S + "etrn" + S + "select" + S + "prefecture.php"
+    url = f"{JMA_HOST}{S}{path}?prec_no={prec_no}&block_no=&year=&month=&day=&view="
+    found = []
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        html = urllib.request.urlopen(req, timeout=12).read().decode("utf-8", errors="ignore")
+        for m in re.finditer(r"viewPoint\(\s*'([sa])'\s*,\s*'(\d+)'\s*,\s*'([^']+)'", html):
+            found.append((prec_no, m.group(2), m.group(1), m.group(3)))
+    except Exception:
+        pass
+    return found
+
+def load_station_meta():
+    global ST_META
+    if ST_META is not None:
+        return ST_META
+
+    url_tbl = AMEDAS_HOST + S + "bosai" + S + "amedas" + S + "const" + S + "amedastable.json"
+    tbl = json.loads(urllib.request.urlopen(url_tbl, timeout=15).read().decode("utf-8"))
+
+    if os.path.exists(META_FILE):
+        try:
+            with open(META_FILE, "r", encoding="utf-8") as f:
+                meta = json.load(f)
+            if len(meta) > 500:
+                ST_META = (tbl, meta)
+                return ST_META
+        except Exception:
+            pass
+
+    pref_url = f"{JMA_HOST}{S}stats{S}etrn{S}select{S}prefecture00.php"
+    req = urllib.request.Request(pref_url, headers={"User-Agent": "Mozilla/5.0"})
+    phtml = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", errors="ignore")
+    precs = sorted(set(re.findall(r"prec_no=(\d+)", phtml)))
+
+    name_to_ids = {}
+    for aid, v in tbl.items():
+        name_to_ids.setdefault(v.get("kjName", ""), []).append((aid, v))
+
+    meta = {}
+    with ThreadPoolExecutor(max_workers=16) as ex:
+        for st_list in ex.map(fetch_pref_stations, precs):
+            for prec_no, bno, stype, name in st_list:
+                cands = name_to_ids.get(name, [])
+                if len(cands) == 1:
+                    meta[cands[0][0]] = {"prec": prec_no, "block": bno, "type": stype}
+                elif len(cands) > 1:
+                    best_aid = cands[0][0]
+                    for cid, _ in cands:
+                        if cid[:2] == prec_no[:2]:
+                            best_aid = cid
+                            break
+                    meta[best_aid] = {"prec": prec_no, "block": bno, "type": stype}
+
+    if len(meta) > 500:
+        try:
+            with open(META_FILE, "w", encoding="utf-8") as f:
+                json.dump(meta, f, ensure_ascii=False)
+        except Exception:
+            pass
+
+    ST_META = (tbl, meta)
+    return ST_META
+
+def fetch_one_station(args):
+    aid, info, y, m, d = args
+    path = "stats" + S + "etrn" + S + "view" + S + "hourly_" + info["type"] + "1.php"
+    url = f"{JMA_HOST}{S}{path}?prec_no={info['prec']}&block_no={info['block']}&year={y}&month={m}&day={d}&view="
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        html = urllib.request.urlopen(req, timeout=12).read().decode("utf-8", errors="ignore")
+        rows = re.findall(r'<tr class="mtx"[^>]*>(.*?)</tr>', html, re.S)
+        hourly = {}
+        for tr in rows:
+            tds = [re.sub(r'<[^>]+>', '', td).strip() for td in re.findall(r'<td[^>]*>(.*?)</td>', tr, re.S)]
+            if not tds or not tds[0].isdigit():
+                continue
+            hr = int(tds[0])
+            def to_f(idx):
+                if idx >= len(tds):
+                    return None
+                v = re.sub(r'[^\d.\-]', '', tds[idx])
+                try:
+                    return float(v)
+                except Exception:
+                    return None
+            if info["type"] == "s":
+                rain, temp, wind, wdir = to_f(3), to_f(4), to_f(8), (tds[9] if len(tds) > 9 else "")
+            else:
+                rain, temp, wind, wdir = to_f(1), to_f(2), to_f(5), (tds[6] if len(tds) > 6 else "")
+            hourly[hr] = {
+                "rain": rain if rain is not None else 0.0,
+                "temp": temp,
+                "wind": wind,
+                "wdir": WIND_MAP.get(wdir.replace(")", "").replace("]", ""), 0)
+            }
+        return aid, hourly
+    except Exception:
+        return aid, {}
+
+def get_day_data(date_str):
+    if date_str in CACHE:
+        return CACHE[date_str]
+    y, m, d = map(int, date_str.split("-"))
+    tbl, meta = load_station_meta()
+    tasks = [(aid, meta[aid], y, m, d) for aid in tbl if aid in meta]
+    day_result = {h: {} for h in range(1, 25)}
+    with ThreadPoolExecutor(max_workers=20) as ex:
+        for aid, hourly in ex.map(fetch_one_station, tasks):
+            for hr, vals in hourly.items():
+                if hr in day_result:
+                    day_result[hr][aid] = vals
+    if len(CACHE) > 15:
+        CACHE.clear()
+    CACHE[date_str] = day_result
+    return day_result
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        if parsed.path == S:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write("JMA Bridge Server OK".encode("utf-8"))
+        elif parsed.path == S + "jma_past":
+            qs = parse_qs(parsed.query)
+            dt_str = qs.get("dt", [""])[0]
+            try:
+                y, m, d, hh = map(int, dt_str.split("-"))
+                target = datetime(y, m, d, hh)
+                if target.hour == 0:
+                    q_date = (target - timedelta(days=1)).strftime("%Y-%m-%d")
+                    q_hr = 24
+                else:
+                    q_date = target.strftime("%Y-%m-%d")
+                    q_hr = target.hour
+                data = get_day_data(q_date).get(q_hr, {})
+                body = json.dumps({"ok": True, "data": data}, ensure_ascii=False).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(body)
+            except Exception as e:
+                self.send_response(500)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(json.dumps({"ok": False, "error": str(e)}).encode("utf-8"))
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+    def log_message(self, format, *args):
+        pass
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 8765))
+    print(f"Server running on port {port}")
+    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
