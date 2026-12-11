@@ -43,11 +43,13 @@ def load_station_meta():
             with open(META_FILE, "r", encoding="utf-8") as f:
                 meta = json.load(f)
             if len(meta) > 500:
+                print(f"観測所メタデータ読込完了（キャッシュ利用）: {len(meta)} 地点")
                 ST_META = (tbl, meta)
                 return ST_META
         except Exception:
             pass
 
+    print("気象庁公式から全国観測所コード表を初回生成中...")
     pref_url = f"{JMA_HOST}{S}stats{S}etrn{S}select{S}prefecture00.php"
     req = urllib.request.Request(pref_url, headers={"User-Agent": "Mozilla/5.0"})
     phtml = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", errors="ignore")
@@ -79,6 +81,7 @@ def load_station_meta():
         except Exception:
             pass
 
+    print(f"観測所メタデータ読込完了: {len(meta)} 地点")
     ST_META = (tbl, meta)
     return ST_META
 
@@ -124,6 +127,7 @@ def get_day_data(date_str):
     y, m, d = map(int, date_str.split("-"))
     tbl, meta = load_station_meta()
     tasks = [(aid, meta[aid], y, m, d) for aid in tbl if aid in meta]
+    print(f"[{date_str}] 気象庁過去データ取得開始（全{len(tasks)}地点）...")
     day_result = {h: {} for h in range(1, 25)}
     with ThreadPoolExecutor(max_workers=20) as ex:
         for aid, hourly in ex.map(fetch_one_station, tasks):
@@ -133,6 +137,7 @@ def get_day_data(date_str):
     if len(CACHE) > 15:
         CACHE.clear()
     CACHE[date_str] = day_result
+    print(f"[{date_str}] 取得完了！")
     return day_result
 
 class Handler(BaseHTTPRequestHandler):

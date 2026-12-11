@@ -166,13 +166,14 @@
         </span>
 
       </div>
-      <div class="row" style="margin:0; gap:3px;">
+       <div class="row" style="margin:0; gap:3px;">
         <label>基準:</label>
-        <input type="date" id="baseDateInput" onchange="onDateChange()" title="過去の日付を指定（直近約1週間〜10日以内）" style="padding:2px 4px; font-size:12px; border-radius:4px; border:1px solid #475569; background:#1e293b; color:#fff; color-scheme:dark;">
+        <input type="date" id="baseDateInput" onchange="onDateChange()" style="padding:2px 4px; font-size:12px; border-radius:4px; border:1px solid #475569; background:#1e293b; color:#fff; color-scheme:dark;">
         <button class="sub" onfocus="this.blur()" onclick="stepHour(1)" title="1時間前へ" style="padding:3px 6px;">◀</button>
         <select id="baseHourSel" onchange="this.blur(); load();" style="padding:3px 5px;"></select>
         <button class="sub" onfocus="this.blur()" onclick="stepHour(-1)" title="1時間後へ" style="padding:3px 6px;">▶</button>
       </div>
+
 
       <div class="row" style="margin:0; gap:4px;">
         <label>絞込:</label>
@@ -1765,7 +1766,7 @@ function applyFilter() {
       if (ov) ov.style.display = show ? 'flex' : 'none';
     }
 
-        let loadGen = 0;
+           let loadGen = 0;
     async function load() {
       const myGen = ++loadGen;
       const el = document.getElementById('time');
@@ -1838,12 +1839,12 @@ function applyFilter() {
         const diffDays = (latestDt.getTime() - targetDt.getTime()) / (24 * 3600000);
         const useLocalBridge = (diffDays >= 8.5);
         allPts = [];
+
         if (metric === 'none') {
           // アメダス非表示
         } else if (useLocalBridge) {
-          // 10日以上前：ローカルPython中継サーバーから気象庁公式実測値を取得
           setLoading(true, '気象庁過去アーカイブ取得中（初回は数十秒かかります）...');
-          const bridgeBase = 'http:' + S + S + '127.0.0.1:8765' + S + 'jma_past?dt=';
+          const bridgeBase = 'https:' + S + S + 'amedas-3d.onrender.com' + S + 'jma_past?dt=';
           const fmtBridge = function(d) {
             return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + '-' + pad2(d.getHours());
           };
@@ -1902,7 +1903,6 @@ function applyFilter() {
             }
           }
         } else {
-          // 直近9日以内：気象庁リアルタイムJSONから高速取得
           const fmtYmd = function(d) {
             return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + pad2(d.getHours()) + pad2(Math.floor(d.getMinutes() / 10) * 10) + '00';
           };
@@ -2147,8 +2147,7 @@ async function openStationChart(station) {
     const series = [];
 
     if (useLocalBridge) {
-      // 10日以上前：Python中継サーバーから過去の公式実測値を取得
-      const bridgeBase = 'http:' + S + S + '127.0.0.1:8765' + S + 'jma_past?dt=';
+      const bridgeBase = 'https:' + S + S + 'amedas-3d.onrender.com' + S + 'jma_past?dt=';
       const fmtBridge = function(d) {
         return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + '-' + pad2(d.getHours());
       };
@@ -2187,7 +2186,6 @@ async function openStationChart(station) {
         });
       }
     } else {
-      // 直近9日以内：気象庁リアルタイムJSONから取得
       const base = ['https:', '', 'www.jma.go.jp', 'bosai', 'amedas', 'data', 'point', stId, ''].join(S);
       const urls = new Set();
       for (let h = 0; h <= fetchHours; h += 3) {
@@ -2225,7 +2223,6 @@ async function openStationChart(station) {
         });
       }
     }
-
 
 
     let acc = 0;
@@ -3158,7 +3155,7 @@ function saveChartCsv() {
       }
     }
 
-    function onDateChange() {
+ function onDateChange() {
       const baseSel = document.getElementById('baseHourSel');
       if (baseSel) baseSel.dataset.builtDate = '';
       load();
