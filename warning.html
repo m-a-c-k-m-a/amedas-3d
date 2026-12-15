@@ -1,0 +1,1270 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>気象庁 警報・注意報＆河川氾濫・時系列ダークマップ</title>
+  <style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: sans-serif; background: #0f172a; color: #f8fafc; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+header { background: #0f172a; border-bottom: 1px solid #334155; padding: 8px 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; z-index: 1000; }
+.title-area { display: flex; align-items: center; gap: 10px; }
+.title-area h1 { font-size: 15px; font-weight: 700; color: #f8fafc; }
+.badge-status { font-size: 11px; background: #1e293b; border: 1px solid #475569; padding: 3px 8px; border-radius: 4px; color: #cbd5e1; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+select, button, .toggle-pill { background: #1e293b; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+button:hover, select:hover, .toggle-pill:hover { border-color: #94a3b8; }
+button.primary { background: #2563eb; border-color: #3b82f6; color: #ffffff; font-weight: 600; }
+button.active-toggle { background: #0f766e; border-color: #14b8a6; color: #ffffff; font-weight: 600; }
+#map-container, #map, .leaflet-container { position: relative; flex: 1; width: 100%; height: 100%; background: #0f172a !important; }
+.leaflet-interactive { outline: none !important; }
+
+.legend { position: absolute; bottom: 20px; left: 14px; background: rgba(17, 24, 39, 0.94); border: 1px solid #475569; border-radius: 8px; padding: 10px 12px; z-index: 900; font-size: 11px; color: #e2e8f0; box-shadow: 0 6px 20px rgba(0,0,0,0.5); }
+.legend-title { font-weight: 700; margin-bottom: 6px; color: #f8fafc; }
+.legend-item { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.legend-color { width: 15px; height: 12px; border-radius: 2px; border: 1px solid #94a3b8; flex-shrink: 0; }
+.legend-divider { border-top: 1px solid #334155; margin: 6px 0; }
+.legend-dot { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #cbd5e1; flex-shrink: 0; }
+.flood-marker-dot { border-radius: 50%; border: 2px solid #ffffff; box-shadow: 0 0 6px rgba(0,0,0,0.8); }
+
+#history-panel { position: absolute; top: 14px; left: 52px; width: 340px; max-width: calc(100vw - 68px); max-height: calc(100% - 210px); background: rgba(17, 24, 39, 0.96); border: 1px solid #475569; border-radius: 10px; z-index: 950; display: flex; flex-direction: column; box-shadow: 0 10px 28px rgba(0,0,0,0.6); }
+#history-panel.hidden { display: none; }
+.history-header { padding: 9px 12px; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; }
+.history-header h3 { font-size: 13px; font-weight: 700; color: #f8fafc; }
+.history-list { overflow-y: auto; flex: 1; display: flex; flex-direction: column; }
+.history-item { padding: 8px 12px; border-bottom: 1px solid #1e293b; cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
+.history-item:hover { background: #1e293b; }
+.history-item-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; color: #94a3b8; }
+.history-item-area { font-size: 12px; font-weight: 700; color: #f8fafc; }
+.history-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.history-badge { font-size: 10px; padding: 1px 6px; border-radius: 3px; font-weight: 700; }
+
+#detail-panel { position: absolute; top: 14px; right: 14px; width: 460px; max-width: calc(100vw - 28px); max-height: calc(100% - 32px); background: #0f172a; border: 1px solid #475569; border-radius: 10px; z-index: 1000; display: none; flex-direction: column; box-shadow: 0 10px 28px rgba(0,0,0,0.65); }
+#detail-panel.open { display: flex; }
+.panel-header { padding: 12px 16px; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: flex-start; }
+.panel-kana { font-size: 11px; color: #38bdf8; margin-bottom: 2px; min-height: 14px; }
+.panel-title-group h2 { font-size: 17px; color: #f8fafc; }
+.panel-subtitle { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+.close-btn { background: transparent; border: none; font-size: 20px; color: #94a3b8; padding: 0 4px; }
+.panel-tabs { display: flex; border-bottom: 1px solid #334155; background: #0f172a; }
+.tab-btn { flex: 1; border: none; border-radius: 0; background: transparent; color: #94a3b8; font-weight: 600; padding: 9px 6px; font-size: 12px; }
+.tab-btn.active { color: #38bdf8; border-bottom: 2px solid #38bdf8; background: #0f172a; }
+.panel-body { padding: 14px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; font-size: 13px; color: #e2e8f0; }
+.warn-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.warn-tag { padding: 4px 8px; border-radius: 4px; font-weight: 700; font-size: 12px; border: 1px solid rgba(255,255,255,0.25); }
+
+.lv-5, .tl-cell-5 { background: rgb(12, 0, 12); color: #ffffff; border: 1px solid #a855f7; }
+.lv-4, .tl-cell-4 { background: rgb(170, 0, 170); color: #ffffff; }
+.lv-3, .tl-cell-3 { background: rgb(255, 40, 0); color: #ffffff; }
+.lv-2, .tl-cell-2 { background: rgb(242, 231, 0); color: #0f172a; }
+.lv-1, .tl-cell-1 { background: rgb(255, 255, 255); color: #0f172a; }
+.lv-0 { background: #1e293b; color: #cbd5e1; border-color: #334155; }
+.tl-cell-0 { background: rgb(255, 255, 255); color: #64748b; }
+
+.section-box { background: #1e293b; border: 1px solid #334155; border-radius: 6px; padding: 10px 12px; }
+.section-label { font-size: 11px; font-weight: 700; color: #38bdf8; margin-bottom: 6px; display: flex; justify-content: space-between; gap: 8px; }
+.headline-text { white-space: pre-wrap; line-height: 1.5; color: #f1f5f9; }
+.split-selector { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.split-chip { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: #1e293b; border: 1px solid #475569; color: #cbd5e1; }
+.split-chip.active { background: #2563eb; border-color: #3b82f6; color: #fff; }
+.tl-filter-row { margin-bottom: 8px; font-size: 11px; }
+.timeline-wrap { overflow-x: auto; border: 1px solid #475569; border-radius: 6px; background: #ffffff; }
+table.tl-table { width: 100%; border-collapse: collapse; font-size: 11px; text-align: center; white-space: nowrap; }
+.tl-table th, .tl-table td { border: 1px solid #cbd5e1; padding: 5px 4px; }
+.tl-table th, .tl-table td.elem-name { background: #1e293b; color: #f8fafc; font-weight: 700; border-color: #475569; }
+.meta-info { font-size: 11px; color: #94a3b8; border-top: 1px solid #334155; padding-top: 8px; }
+.jma-link { color: #38bdf8; text-decoration: none; font-weight: 600; }
+
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="title-area">
+    <h1>気象庁 警報・注意報＆河川氾濫マップ</h1>
+    <span id="status-badge" class="badge-status">初期化中...</span>
+  </div>
+  <div class="controls">
+    <label class="toggle-pill" title="気象庁 flood_xml.json の発表中河川を重ね合わせ表示">
+      <input type="checkbox" id="toggle-flood" checked /> 河川氾濫情報（flood）
+    </label>
+       <button id="toggle-history-btn" class="active-toggle">全国の発表履歴</button>
+
+       <button id="reload-btn" class="primary">最新データ取得</button>
+  </div>
+</header>
+
+<div id="map-container">
+  <div id="map"></div>
+
+  <aside id="history-panel">
+    <div class="history-header">
+      <h3>全国の発表履歴（新着順）</h3>
+      <button id="close-history-btn" class="close-btn" title="閉じる">×</button>
+    </div>
+    <div id="history-list" class="history-list">
+      <div style="padding:12px;font-size:12px;color:#94a3b8;">読込中...</div>
+    </div>
+  </aside>
+
+  <div class="legend">
+    <div class="legend-title">警戒レベル（公式RGB準拠）</div>
+    <div class="legend-item"><span class="legend-color" style="background:rgb(12,0,12);border-color:#a855f7;"></span>（レベル5）特別警報</div>
+    <div class="legend-item"><span class="legend-color" style="background:rgb(170,0,170);"></span>（レベル4）危険警報</div>
+    <div class="legend-item"><span class="legend-color" style="background:rgb(255,40,0);"></span>（レベル3）警報</div>
+    <div class="legend-item"><span class="legend-color" style="background:rgb(242,231,0);"></span>（レベル2）注意報</div>
+    <div class="legend-item"><span class="legend-color" style="background:rgb(255,255,255);"></span>（警戒レベル1・早期注意情報）</div>
+    <div class="legend-divider"></div>
+    <div class="legend-title">指定河川洪水予報（flood）</div>
+    <div class="legend-item"><span class="legend-dot" style="background:rgb(12,0,12);border-color:#a855f7;"></span>氾濫発生情報（Lv5）</div>
+    <div class="legend-item"><span class="legend-dot" style="background:rgb(170,0,170);"></span>氾濫危険情報（Lv4）</div>
+    <div class="legend-item"><span class="legend-dot" style="background:rgb(255,40,0);"></span>氾濫警戒情報（Lv3）</div>
+    <div class="legend-item"><span class="legend-dot" style="background:rgb(242,231,0);"></span>氾濫注意情報（Lv2）</div>
+  </div>
+
+  <aside id="detail-panel">
+    <div class="panel-header">
+       <div class="panel-title-group">
+        <div id="panel-city-kana" class="panel-kana"></div>
+        <h2 id="panel-city-name">区域名</h2>
+        <div id="panel-pref-name" class="panel-subtitle">都道府県 / 一次細分区域</div>
+            </div>
+      <button id="close-panel-btn" class="close-btn" title="閉じる">×</button>
+
+    </div>
+    <div class="panel-tabs" id="panel-tabs">
+      <button class="tab-btn active" data-tab="tab-timeline">時系列（今後の見通し）</button>
+      <button class="tab-btn" data-tab="tab-telegram">発表中の警報・電文</button>
+    </div>
+    <div id="panel-body" class="panel-body"></div>
+  </aside>
+</div>
+
+<script>
+(function() {
+  const PROTO = "https:" + "/" + "/";
+  const LEAFLET_CSS = PROTO + "unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+  const LEAFLET_JS = PROTO + "unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+  const TOPOJSON_JS = PROTO + "unpkg.com/topojson-client@3.1.0/dist/topojson-client.min.js";
+
+  const JMA_BASE = PROTO + "www.jma.go.jp/bosai/";
+  const URL_AREA = JMA_BASE + "common/const/area.json";
+  const URL_MAP_WARN = JMA_BASE + "warning/data/r8/map.json";
+  const URL_OFFICE_WARN = (officeCode) => JMA_BASE + "warning/data/r8/" + officeCode + ".json";
+  const URL_TIMELINE = (officeCode) => JMA_BASE + "warning_timeline/data/" + officeCode + ".json";
+  const URL_FLOOD_XML = JMA_BASE + "flood/data/r8/flood_xml.json";
+
+  const URL_JMA_CLASS20_GEOJSON = (idx) => JMA_BASE + "common/const/geojson/class20s_" + idx + ".json";
+  const URL_FALLBACK_TOPO = PROTO + "smartnews-smri.github.io/japan-topography/data/municipality/topojson/s0010/N03-21_210101.json";
+
+  const WARN_CODES = {
+    "33": { name: "大雨特別警報", level: 5 },
+    "32": { name: "暴風雪特別警報", level: 5 },
+    "35": { name: "暴風特別警報", level: 5 },
+    "36": { name: "大雪特別警報", level: 5 },
+    "37": { name: "波浪特別警報", level: 5 },
+    "38": { name: "高潮特別警報", level: 5 },
+    "39": { name: "土砂災害特別警報", level: 5 },
+    "43": { name: "大雨危険警報", level: 4 },
+    "48": { name: "高潮危険警報", level: 4 },
+    "49": { name: "土砂災害危険警報", level: 4 },
+    "03": { name: "大雨警報", level: 3 },
+    "02": { name: "暴風雪警報", level: 3 },
+    "04": { name: "洪水警報", level: 3 },
+    "05": { name: "暴風警報", level: 3 },
+    "06": { name: "大雪警報", level: 3 },
+    "07": { name: "波浪警報", level: 3 },
+    "08": { name: "高潮警報", level: 3 },
+    "09": { name: "土砂災害警報", level: 3 },
+    "10": { name: "大雨注意報", level: 2 },
+    "12": { name: "大雪注意報", level: 2 },
+    "13": { name: "風雪注意報", level: 2 },
+    "14": { name: "雷注意報", level: 2 },
+    "15": { name: "強風注意報", level: 2 },
+    "16": { name: "波浪注意報", level: 2 },
+    "17": { name: "融雪注意報", level: 2 },
+    "18": { name: "洪水注意報", level: 2 },
+    "19": { name: "高潮注意報", level: 2 },
+    "20": { name: "濃霧注意報", level: 2 },
+    "21": { name: "乾燥注意報", level: 2 },
+    "22": { name: "なだれ注意報", level: 2 },
+    "23": { name: "低温注意報", level: 2 },
+    "24": { name: "霜注意報", level: 2 },
+    "25": { name: "着氷注意報", level: 2 },
+    "26": { name: "着雪注意報", level: 2 },
+    "29": { name: "土砂災害注意報", level: 2 }
+  };
+
+  const FLOOD_CODES = {
+    "51": { name: "氾濫発生情報（レベル5）", level: 5 },
+    "41": { name: "氾濫危険情報（レベル4）", level: 4 },
+    "31": { name: "氾濫警戒情報（レベル3）", level: 3 },
+    "20": { name: "氾濫注意情報（レベル2）", level: 2 },
+    "21": { name: "氾濫注意情報（レベル2）", level: 2 },
+    "22": { name: "氾濫注意情報（レベル2）", level: 2 },
+    "10": { name: "発表なし / 解除", level: 0 },
+    "00": { name: "発表なし / 解除", level: 0 }
+  };
+
+  const DATA_TYPE_NAMES = {
+    "VPWW55": "大雨警報・注意報",
+    "VPWW56": "土砂災害警報・注意報",
+    "VPWW57": "高潮警報・注意報",
+    "VPWW58": "暴風・暴風雪警報・注意報",
+    "VPWW59": "波浪警報・注意報",
+    "VPWW60": "大雪警報・注意報",
+    "VPWW61": "その他の注意報（雷・強風・乾燥等）"
+  };
+
+  const TL_ELEMENT_LABELS = {
+    "heavyRain": "大雨",
+    "rain": "雨量",
+    "landslide": "土砂災害",
+    "storm": "風（暴風・強風）",
+    "wind": "風（暴風・強風）",
+    "wave": "波浪",
+    "stormSurge": "高潮",
+    "tide": "高潮",
+    "heavySnow": "大雪",
+    "snow": "大雪",
+    "snowMelt": "融雪",
+    "thunder": "雷",
+    "denseFog": "濃霧",
+    "fog": "濃霧",
+    "dryAir": "乾燥",
+    "dry": "乾燥",
+    "avalanche": "なだれ",
+    "lowTemperature": "低温",
+    "frost": "霜",
+    "iceAccretion": "着氷",
+    "snowAccretion": "着雪"
+  };
+
+   let map, geoLayer, prefLayer, floodLayerGroup;
+
+  let areaData = null;
+  let usingOfficialJmaPolygons = false;
+  let activeWarningsByClass20 = {};
+  let officeCache = {};
+  let timelineCache = {};
+  let currentSelectedFeature = null;
+  let latestPopupRequestId = 0;
+
+  let currentSelectedLayer = null;
+  let currentSelectedClass20Code = null;
+  let currentActiveTab = "tab-timeline";
+  let showOnlyActiveTimelineRows = false;
+  let layerByClass20 = {};
+  let layerByPrefix5 = {};
+
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+
+  function loadCss(href) {
+    const l = document.createElement("link");
+    l.rel = "stylesheet";
+    l.href = href;
+    document.head.appendChild(l);
+  }
+
+  function setStatus(text) {
+    document.getElementById("status-badge").textContent = text;
+  }
+
+  function getLevelColor(level) {
+    if (level >= 5) return "rgb(12, 0, 12)";
+    if (level === 4) return "rgb(170, 0, 170)";
+    if (level === 3) return "rgb(255, 40, 0)";
+    if (level === 2) return "rgb(242, 231, 0)";
+    return "rgb(255, 255, 255)";
+  }
+
+  function getLevelFillOpacity(level) {
+    if (level >= 5) return 0.92;
+    if (level >= 2) return 0.85;
+    return 0.14;
+  }
+
+  function getFeatureClass20Code(feature) {
+    const props = feature.properties || {};
+    if (usingOfficialJmaPolygons) {
+      const raw = props.code || props.areaCode || props.id || "";
+      return String(raw).padStart(7, "0");
+    } else {
+      const n03 = props.N03_007;
+      if (!n03) return null;
+      return String(n03).padStart(5, "0") + "00";
+    }
+  }
+
+  function getRelatedClass20Codes(class20Code) {
+    if (!areaData || !areaData.class20s || !class20Code) return [class20Code];
+    if (usingOfficialJmaPolygons) {
+      return [class20Code];
+    }
+    const prefix5 = class20Code.slice(0, 5);
+    const matches = Object.keys(areaData.class20s).filter(c => c.startsWith(prefix5));
+    return matches.length > 0 ? matches : [class20Code];
+  }
+
+  function getAreaMetaInfo(class20Code) {
+    if (!areaData || !areaData.class20s || !areaData.class20s[class20Code]) {
+      return { name: "区域 " + class20Code, kana: "", class15Name: "", class10Name: "", officeName: "", officeCode: null };
+    }
+    const c20 = areaData.class20s[class20Code];
+    const c15 = areaData.class15s[c20.parent] || {};
+    const c10 = areaData.class10s[c15.parent] || {};
+    const officeCode = c10.parent || null;
+    const office = officeCode && areaData.offices ? areaData.offices[officeCode] : {};
+    return {
+      name: c20.name || class20Code,
+      kana: c20.kana || "",
+      class15Name: c15.name || "",
+      class10Name: c10.name || "",
+      officeName: office.name || "",
+      officeCode: officeCode
+    };
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+
+  function parseWarningReports(reports) {
+    const result = {};
+    if (!Array.isArray(reports)) return result;
+
+    for (const report of reports) {
+      const items = report.warning && report.warning.class20Items ? report.warning.class20Items : [];
+      for (const item of items) {
+        const areaCode = item.areaCode;
+        if (!result[areaCode]) {
+          result[areaCode] = { maxLevel: 0, active: [], cancelled: [] };
+        }
+        const kinds = item.kinds || [];
+        for (const k of kinds) {
+          if (!k.code) continue;
+          const info = WARN_CODES[k.code] || { name: "コード:" + k.code, level: 2 };
+          const entry = {
+            code: k.code,
+            name: info.name,
+            level: info.level,
+            status: k.status,
+            additions: k.additions || [],
+            reportDatetime: report.reportDatetime,
+            dataTypeCode: report.dataTypeCode
+          };
+          if (k.status === "発表" || k.status === "継続") {
+            result[areaCode].active.push(entry);
+            if (info.level > result[areaCode].maxLevel) {
+              result[areaCode].maxLevel = info.level;
+            }
+          } else if (k.status === "解除") {
+            result[areaCode].cancelled.push(entry);
+          }
+        }
+      }
+    }
+    return result;
+  }
+  function buildNationalHistory(warnReports, floodList) {
+    const entries = [];
+    if (Array.isArray(warnReports)) {
+      for (const report of warnReports) {
+        const dtStr = report.reportDatetime || "";
+        const ts = dtStr ? new Date(dtStr).getTime() : 0;
+        const items = report.warning && report.warning.class20Items ? report.warning.class20Items : [];
+        for (const item of items) {
+          const areaCode = item.areaCode;
+          const kinds = item.kinds || [];
+          const activeKinds = kinds.filter(k => k.code && (k.status === "発表" || k.status === "継続"));
+          if (activeKinds.length === 0) continue;
+          let maxLv = 1;
+          const badges = [];
+          for (const k of activeKinds) {
+            const info = WARN_CODES[k.code] || { name: "コード:" + k.code, level: 2 };
+            if (info.level > maxLv) maxLv = info.level;
+            badges.push({ name: info.name, level: info.level });
+          }
+          badges.sort((a, b) => b.level - a.level);
+          const meta = getAreaMetaInfo(areaCode);
+          entries.push({
+            type: "warning",
+            timestamp: ts,
+            reportDatetime: dtStr,
+            areaCode: areaCode,
+            title: meta.name,
+            subtitle: [meta.officeName, meta.class10Name].filter(Boolean).join(" / "),
+            maxLevel: maxLv,
+            badges: badges
+          });
+        }
+      }
+    }
+    if (Array.isArray(floodList)) {
+      for (const f of floodList) {
+        entries.push({
+          type: "flood",
+          timestamp: f.timestamp || 0,
+          reportDatetime: f.rawDatetime || "",
+          latlng: [f.lat, f.lon],
+          floodInfo: f,
+          title: f.riverName + (f.stationName ? "（" + f.stationName + "）" : ""),
+          subtitle: "指定河川洪水予報",
+          maxLevel: f.maxLv,
+          badges: f.kindLabels.map(lbl => ({ name: lbl, level: f.maxLv }))
+        });
+      }
+    }
+    entries.sort((a, b) => (b.timestamp !== a.timestamp ? b.timestamp - a.timestamp : b.maxLevel - a.maxLevel));
+    return entries;
+  }
+
+  function renderHistoryList(entries) {
+    const listEl = document.getElementById("history-list");
+    listEl.innerHTML = "";
+    if (!entries || entries.length === 0) {
+      const emptyDiv = document.createElement("div");
+      emptyDiv.style.cssText = "padding:12px;font-size:12px;color:#94a3b8;";
+      emptyDiv.textContent = "現在、発表中の情報はありません。";
+      listEl.appendChild(emptyDiv);
+      return;
+    }
+    const displayItems = entries.slice(0, 150);
+    displayItems.forEach((item) => {
+      const dtFmt = item.reportDatetime
+        ? new Date(item.reportDatetime).toLocaleString("ja-JP", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+        : "";
+      const row = document.createElement("div");
+      row.className = "history-item";
+
+      const top = document.createElement("div");
+      top.className = "history-item-top";
+      const subSpan = document.createElement("span");
+      subSpan.textContent = item.subtitle;
+      const dtSpan = document.createElement("span");
+      dtSpan.textContent = dtFmt;
+      top.appendChild(subSpan);
+      top.appendChild(dtSpan);
+
+      const titleDiv = document.createElement("div");
+      titleDiv.className = "history-item-area";
+      titleDiv.textContent = item.title;
+
+      const badgeWrap = document.createElement("div");
+      badgeWrap.className = "history-badges";
+      for (const b of item.badges) {
+        const sp = document.createElement("span");
+        sp.className = "history-badge lv-" + b.level;
+        sp.textContent = b.name;
+        badgeWrap.appendChild(sp);
+      }
+
+      row.appendChild(top);
+      row.appendChild(titleDiv);
+      row.appendChild(badgeWrap);
+
+      row.addEventListener("click", () => {
+        if (item.type === "flood" && item.latlng) {
+          map.flyTo(item.latlng, Math.max(map.getZoom(), 10), { duration: 0.7 });
+          openFloodDetailPopup(item.floodInfo);
+        } else if (item.areaCode) {
+          jumpToAreaCode(item.areaCode);
+        }
+      });
+      listEl.appendChild(row);
+    });
+  }
+
+  function jumpToAreaCode(areaCode) {
+    let targetLayer = layerByClass20[areaCode] || layerByPrefix5[areaCode.slice(0, 5)];
+    if (targetLayer) {
+      if (targetLayer.getBounds) {
+        map.flyTo(targetLayer.getBounds().getCenter(), Math.max(map.getZoom(), 10), { duration: 0.7 });
+      }
+      selectLayer(targetLayer);
+      openDetailPopup(targetLayer.feature, areaCode);
+    }
+  }
+
+  function selectLayer(layer) {
+    const prev = currentSelectedLayer;
+    currentSelectedLayer = layer;
+    if (prev && prev.feature) {
+      prev.setStyle(styleFeature(prev.feature));
+    }
+    if (layer && layer.feature) {
+      layer.setStyle(styleFeature(layer.feature));
+    }
+  }
+
+
+   async function fetchFloodWarnings() {
+    if (!floodLayerGroup) return [];
+    floodLayerGroup.clearLayers();
+    const collectedFloods = [];
+
+    try {
+      const res = await fetch(URL_FLOOD_XML + "?_=" + Date.now());
+      const data = await res.json();
+      const reports = Array.isArray(data) ? data : (data.reports || data.items || []);
+
+      for (const rep of reports) {
+        const floodObj = rep.flood || rep;
+        const areas = floodObj.riverItems || floodObj.areas || floodObj.items || [floodObj];
+
+        for (const item of areas) {
+          if (!item) continue;
+          const kinds = item.kinds || (item.code ? [{ code: item.code, status: item.status || "発表" }] : []);
+          const activeKinds = kinds.filter(k => !k.status || k.status === "発表" || k.status === "継続");
+          if (activeKinds.length === 0) continue;
+
+          let maxLv = 1;
+          let kindLabels = [];
+          for (const k of activeKinds) {
+            const c = String(k.code || "");
+            const meta = FLOOD_CODES[c] || {
+              name: k.name || (c.startsWith("5") ? "氾濫発生情報" : c.startsWith("4") ? "氾濫危険情報" : c.startsWith("3") ? "氾濫警戒情報" : "氾濫注意情報"),
+              level: c.startsWith("5") ? 5 : c.startsWith("4") ? 4 : c.startsWith("3") ? 3 : 2
+            };
+            if (meta.level > maxLv) maxLv = meta.level;
+            kindLabels.push(meta.name);
+          }
+          if (maxLv < 2) continue;
+
+          let lat = null, lon = null;
+          if (item.lat !== undefined && item.lon !== undefined) {
+            lat = Number(item.lat);
+            lon = Number(item.lon);
+          } else if (item.latitude !== undefined && item.longitude !== undefined) {
+            lat = Number(item.latitude);
+            lon = Number(item.longitude);
+          } else if (Array.isArray(item.coordinates) && item.coordinates.length >= 2) {
+            lon = Number(item.coordinates[0]);
+            lat = Number(item.coordinates[1]);
+          } else if (typeof item.point === "string" && item.point.includes(",")) {
+            const nums = item.point.match(/[+-]?\d+(\.\d+)?/g);
+            if (nums && nums.length >= 2) {
+              lat = Number(nums[0]);
+              lon = Number(nums[1]);
+            }
+          }
+
+          if ((lat === null || lon === null || isNaN(lat) || isNaN(lon)) && geoLayer) {
+            const targetCodes = item.areaCodes || (item.areaCode ? [item.areaCode] : []);
+            if (targetCodes.length > 0) {
+              geoLayer.eachLayer(layer => {
+                if (lat !== null) return;
+                const c20 = getFeatureClass20Code(layer.feature);
+                if (targetCodes.includes(c20) && layer.getBounds) {
+                  const center = layer.getBounds().getCenter();
+                  lat = center.lat;
+                  lon = center.lng;
+                }
+              });
+            }
+          }
+
+          if (lat === null || lon === null || isNaN(lat) || isNaN(lon)) continue;
+
+          const riverName = item.riverName || item.name || rep.title || "指定河川";
+          const stationName = item.stationName || item.pointName || "";
+          const headline = rep.headlineText || item.headlineText || "";
+          const rawDatetime = rep.reportDatetime || "";
+          const reportDt = rawDatetime ? new Date(rawDatetime).toLocaleString("ja-JP") : "";
+          const timestamp = rawDatetime ? new Date(rawDatetime).getTime() : 0;
+
+          const floodInfo = { riverName, stationName, maxLv, kindLabels, headline, reportDt, rawDatetime, timestamp, lat, lon };
+          collectedFloods.push(floodInfo);
+
+          const color = getLevelColor(maxLv);
+          const borderCol = maxLv >= 5 ? "#a855f7" : "#ffffff";
+          const dotEl = document.createElement("div");
+          dotEl.className = "flood-marker-dot";
+          dotEl.style.cssText = "width:14px;height:14px;background:" + color + ";border-color:" + borderCol + ";";
+
+          const icon = L.divIcon({
+            className: "",
+            html: dotEl.outerHTML,
+            iconSize: L.point(14, 14),
+            iconAnchor: L.point(7, 7)
+          });
+
+
+
+          const marker = L.marker([lat, lon], { icon: icon });
+          marker.on("click", (e) => {
+            L.DomEvent.stopPropagation(e);
+            openFloodDetailPopup(floodInfo);
+          });
+          marker.bindTooltip(riverName + "（" + kindLabels.join("・") + "）", { direction: "top" });
+          floodLayerGroup.addLayer(marker);
+        }
+      }
+      return collectedFloods;
+    } catch (e) {
+      console.warn("flood_xml.json 取得または解析エラー:", e);
+      return [];
+    }
+  }
+
+  function openFloodDetailPopup(info) {
+    selectLayer(null);
+    currentSelectedFeature = null;
+    const panel = document.getElementById("detail-panel");
+    const body = document.getElementById("panel-body");
+    body.innerHTML = "";
+
+    document.getElementById("panel-city-kana").textContent = "していかせんこうずいよほう";
+    document.getElementById("panel-city-name").textContent = info.riverName + (info.stationName ? "（" + info.stationName + "）" : "");
+    document.getElementById("panel-pref-name").textContent = "指定河川洪水予報（flood_xml.json）";
+
+    const topWrap = document.createElement("div");
+    const lbl1 = document.createElement("div");
+    lbl1.className = "section-label";
+    lbl1.textContent = "発表中の河川氾濫情報";
+    const tags = document.createElement("div");
+    tags.className = "warn-tags";
+    for (const lbl of info.kindLabels) {
+      const sp = document.createElement("span");
+      sp.className = "warn-tag lv-" + info.maxLv;
+      sp.textContent = lbl;
+      tags.appendChild(sp);
+    }
+    topWrap.appendChild(lbl1);
+    topWrap.appendChild(tags);
+    body.appendChild(topWrap);
+
+    const box = document.createElement("div");
+    box.className = "section-box";
+    const lbl2 = document.createElement("div");
+    lbl2.className = "section-label";
+    const s1 = document.createElement("span");
+    s1.textContent = "洪水予報電文・見出し";
+    const s2 = document.createElement("span");
+    s2.textContent = info.reportDt;
+    lbl2.appendChild(s1);
+    lbl2.appendChild(s2);
+
+    const hd = document.createElement("div");
+    hd.className = "headline-text";
+    hd.textContent = info.headline || "（詳細な見出し文はありません）";
+    box.appendChild(lbl2);
+    box.appendChild(hd);
+    body.appendChild(box);
+
+    const meta = document.createElement("div");
+    meta.className = "meta-info";
+    meta.textContent = "出典: 気象庁 指定河川洪水予報（flood_xml.json） ";
+    const link = document.createElement("a");
+    link.className = "jma-link";
+    link.href = JMA_BASE + "flood" + SL;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "気象庁公式「指定河川洪水予報」ページを開く ↗";
+    meta.appendChild(document.createElement("br"));
+    meta.appendChild(link);
+    body.appendChild(meta);
+
+    panel.classList.add("open");
+  }
+
+  async function fetchAllData() {
+    setStatus("気象庁データ取得中...");
+    officeCache = {};
+    timelineCache = {};
+
+    const [warnRes, floodList] = await Promise.all([
+      fetch(URL_MAP_WARN + "?_=" + Date.now()),
+      fetchFloodWarnings()
+    ]);
+
+    const warnData = await warnRes.json();
+    activeWarningsByClass20 = parseWarningReports(warnData);
+
+    const historyEntries = buildNationalHistory(warnData, floodList);
+    renderHistoryList(historyEntries);
+
+    if (geoLayer) {
+      geoLayer.setStyle(styleFeature);
+      if (currentSelectedLayer) {
+        currentSelectedLayer.setStyle({ weight: 2.5, color: "#38bdf8" });
+        currentSelectedLayer.bringToFront();
+      }
+    }
+
+    const now = new Date();
+    const polyTag = usingOfficialJmaPolygons ? "公式警報区域" : "自治体境界";
+    setStatus("更新完了 " + now.toLocaleTimeString("ja-JP") + " [" + polyTag + " / 氾濫:" + floodList.length + "件]");
+
+    if (currentSelectedFeature && document.getElementById("detail-panel").classList.contains("open")) {
+      openDetailPopup(currentSelectedFeature, currentSelectedClass20Code);
+    }
+  }
+
+  function styleFeature(feature) {
+    const c20Code = getFeatureClass20Code(feature);
+    const codes = getRelatedClass20Codes(c20Code);
+    let maxLevel = 1;
+    for (const c of codes) {
+      const w = activeWarningsByClass20[c];
+      if (w && w.maxLevel > maxLevel) {
+        maxLevel = w.maxLevel;
+      }
+    }
+
+        const isSelected = currentSelectedLayer && currentSelectedLayer.feature === feature;
+    return {
+      fillColor: getLevelColor(maxLevel),
+      weight: isSelected ? 2.5 : 0.6,
+      opacity: 1.0,
+      color: isSelected ? "#38bdf8" : (maxLevel >= 5 ? "#a855f7" : "#475569"),
+      fillOpacity: getLevelFillOpacity(maxLevel)
+    };
+
+  }
+
+  function renderTimelineHtml(tlJson, jmaCode) {
+    if (!tlJson) {
+      return "<div class='section-box'>時系列データが見つかりませんでした。</div>";
+    }
+
+    const reportTime = tlJson.reportDatetime || tlJson.targetDateTime || (Array.isArray(tlJson) && tlJson[0] && tlJson[0].reportDatetime) || "";
+    const formattedTime = reportTime ? new Date(reportTime).toLocaleString("ja-JP") : "最新定時更新";
+
+    let timeDefines = [];
+    let areaEntry = null;
+
+    const rootObj = Array.isArray(tlJson) ? tlJson[0] : tlJson;
+    if (rootObj) {
+      if (rootObj.timeSeries && Array.isArray(rootObj.timeSeries)) {
+        const ts3h = rootObj.timeSeries[0];
+        if (ts3h && ts3h.timeDefines) {
+          timeDefines = ts3h.timeDefines;
+          if (ts3h.areas) {
+            areaEntry = ts3h.areas.find(a => (a.area && a.area.code === jmaCode) || a.areaCode === jmaCode || a.code === jmaCode);
+          }
+        }
+      } else if (rootObj.areas && Array.isArray(rootObj.areas)) {
+        timeDefines = rootObj.timeDefines || rootObj.times || [];
+        areaEntry = rootObj.areas.find(a => (a.area && a.area.code === jmaCode) || a.areaCode === jmaCode || a.code === jmaCode);
+      } else if (rootObj.class20Items && Array.isArray(rootObj.class20Items)) {
+        timeDefines = rootObj.timeDefines || rootObj.times || [];
+        areaEntry = rootObj.class20Items.find(a => a.areaCode === jmaCode || a.code === jmaCode);
+      } else if (rootObj[jmaCode]) {
+        areaEntry = rootObj[jmaCode];
+        timeDefines = rootObj.timeDefines || areaEntry.timeDefines || [];
+      }
+    }
+
+    const slotLabels = timeDefines.map(t => {
+      const d = new Date(t);
+      if (isNaN(d.getTime())) return String(t);
+      const day = d.getDate();
+      const h1 = String(d.getHours()).padStart(2, "0");
+      const h2 = String((d.getHours() + 3) % 24).padStart(2, "0");
+      return day + "日<br>" + h1 + "-" + h2;
+    });
+
+    let html = "<div class='section-box'>";
+    html += "<div class='section-label'><span>明日までの警報・注意報見通し（3時間毎）</span><span>発表: " + formattedTime + "</span></div>";
+    html += "<div class='tl-filter-row'>";
+    html += "<label style='display:flex;align-items:center;gap:4px;cursor:pointer;color:#cbd5e1;'>";
+    html += "<input type='checkbox' id='tl-only-active' " + (showOnlyActiveTimelineRows ? "checked" : "") + " /> 注意報級以上の予想がある要素のみ表示";
+    html += "</label></div>";
+
+    if (!areaEntry || slotLabels.length === 0) {
+      html += "<div style='color:#94a3b8;font-size:12px;'>この区域（" + jmaCode + "）の時系列データが見つかりませんでした。</div>";
+    } else {
+      const rows = [];
+      const candidates = areaEntry.elements || areaEntry.kinds || areaEntry.items || areaEntry;
+
+      if (Array.isArray(candidates)) {
+        for (const el of candidates) {
+          const rawKey = el.code || el.type || el.name || "要素";
+          const label = TL_ELEMENT_LABELS[rawKey] || el.name || rawKey;
+          const values = el.levels || el.values || el.timeSeries || el.ranks || [];
+          rows.push({ label, values });
+        }
+      } else if (typeof candidates === "object") {
+        for (const [key, val] of Object.entries(candidates)) {
+          if (["area", "areaCode", "code", "name", "timeDefines"].includes(key)) continue;
+          if (Array.isArray(val)) {
+            const label = TL_ELEMENT_LABELS[key] || key;
+            rows.push({ label, values: val });
+          } else if (val && typeof val === "object" && Array.isArray(val.levels || val.values)) {
+            const label = TL_ELEMENT_LABELS[key] || val.name || key;
+            rows.push({ label, values: val.levels || val.values });
+          }
+        }
+      }
+
+      if (rows.length === 0) {
+        html += "<div style='color:#94a3b8;font-size:12px;'>時系列要素の配列が見つかりませんでした。</div>";
+      } else {
+        html += "<div class='timeline-wrap'><table class='tl-table'><thead><tr><th>要素</th>";
+        for (const sl of slotLabels) {
+          html += "<th>" + sl + "</th>";
+        }
+        html += "</tr></thead><tbody>";
+
+        let renderedCount = 0;
+        for (const row of rows) {
+          const parsedCells = slotLabels.map((_, idx) => normalizeTimelineCell(row.values[idx]));
+          const hasWarningOrAdvisory = parsedCells.some(c => c.level >= 2);
+          if (showOnlyActiveTimelineRows && !hasWarningOrAdvisory) continue;
+
+          renderedCount++;
+          html += "<tr><td class='elem-name'>" + escapeHtml(row.label) + "</td>";
+          for (const cell of parsedCells) {
+            html += "<td class='tl-cell-" + cell.level + "' title='" + escapeHtml(cell.title) + "'>" + escapeHtml(cell.text) + "</td>";
+          }
+          html += "</tr>";
+        }
+
+        if (renderedCount === 0) {
+          html += "<tr><td colspan='" + (slotLabels.length + 1) + "' style='padding:10px;color:#94a3b8;'>明日まで注意報級以上の現象は見込まれていません</td></tr>";
+        }
+
+        html += "</tbody></table></div>";
+      }
+    }
+
+    html += "</div>";
+
+    const jmaTlUrl = JMA_BASE + "warning_timeline/#area_type=class20s&area_code=" + jmaCode + "&efilter=all&lfilter=all";
+    html += "<div class='meta-info'>※ 時系列情報は毎日05時・11時・17時・23時（および臨時修正時）に更新されます。<br>";
+    html += "<a class='jma-link' href='" + jmaTlUrl + "' target='_blank' rel='noopener noreferrer'>気象庁公式「時系列情報（明日までの警報等の見通し）」を開く ↗</a></div>";
+
+    return html;
+  }
+
+  function normalizeTimelineCell(val) {
+    if (val === null || val === undefined || val === "" || val === "0" || val === 0 || val === "1" || val === 1 || val === "-") {
+      return { level: 1, text: "－", title: "基準未満" };
+    }
+
+    if (typeof val === "object") {
+      const lv = Number(val.level || val.rank || 0);
+      const disp = val.value !== undefined && val.value !== "" ? String(val.value) : levelToShortLabel(lv);
+      return { level: lv, text: disp, title: levelToDescription(lv) };
+    }
+    const str = String(val);
+    const num = Number(str);
+    if (!isNaN(num)) {
+      if (num >= 5) return { level: 5, text: "特別", title: "特別警報級（レベル5）" };
+      if (num === 4) return { level: 4, text: "危険", title: "危険警報級（レベル4）" };
+      if (num === 3) return { level: 3, text: "警報", title: "警報級（レベル3）" };
+      if (num === 2) return { level: 2, text: "注意", title: "注意報級（レベル2）" };
+      return { level: 0, text: "－", title: "基準未満" };
+    }
+    if (str.includes("特別")) return { level: 5, text: "特別", title: str };
+    if (str.includes("危険")) return { level: 4, text: "危険", title: str };
+    if (str.includes("警報")) return { level: 3, text: "警報", title: str };
+    if (str.includes("注意")) return { level: 2, text: "注意", title: str };
+    return { level: 0, text: str, title: str };
+  }
+
+  function levelToShortLabel(lv) {
+    if (lv >= 5) return "特別";
+    if (lv === 4) return "危険";
+    if (lv === 3) return "警報";
+    if (lv === 2) return "注意";
+    return "－";
+  }
+
+  function levelToDescription(lv) {
+    if (lv >= 5) return "特別警報基準を超えると予想";
+    if (lv === 4) return "危険警報基準を超えると予想";
+    if (lv === 3) return "警報基準を超えると予想";
+    if (lv === 2) return "注意報基準を超えると予想";
+    return "基準未満";
+  }
+
+  function renderTelegramHtml(reports, jmaCode) {
+    const parsed = parseWarningReports(reports);
+    const cityWarn = parsed[jmaCode] || activeWarningsByClass20[jmaCode] || { maxLevel: 0, active: [], cancelled: [] };
+
+    let html = "";
+
+    html += "<div><div class='section-label'><span>発表中の警報・注意報</span></div><div class='warn-tags'>";
+    if (cityWarn.active.length === 0) {
+      html += "<span class='warn-tag lv-0'>現在、発表中の警報・注意報はありません</span>";
+    } else {
+      const sorted = [...cityWarn.active].sort((a, b) => b.level - a.level);
+      for (const w of sorted) {
+        const addText = w.additions.length > 0 ? "（" + w.additions.join("・") + "）" : "";
+        html += "<span class='warn-tag lv-" + w.level + "'>" + w.name + addText + " [" + w.status + "]</span>";
+      }
+    }
+    html += "</div></div>";
+
+    const relevantReports = reports.filter(rep => {
+      if (!rep.warning || !rep.warning.class20Items) return false;
+      const hit = rep.warning.class20Items.find(it => it.areaCode === jmaCode);
+      if (!hit || !hit.kinds) return false;
+      return hit.kinds.some(k => k.status === "発表" || k.status === "継続");
+    });
+
+    if (relevantReports.length > 0) {
+      for (const rep of relevantReports) {
+        const dt = rep.reportDatetime ? new Date(rep.reportDatetime).toLocaleString("ja-JP") : "";
+        const typeLabel = DATA_TYPE_NAMES[rep.dataTypeCode] || rep.dataTypeCode || "気象警報・注意報";
+        const headline = rep.headlineText || "（見出し文なし）";
+
+        html += "<div class='section-box'>";
+        html += "<div class='section-label'><span>" + typeLabel + "</span><span>" + dt + "</span></div>";
+        html += "<div class='headline-text'>" + escapeHtml(headline) + "</div>";
+        html += "</div>";
+      }
+    } else if (reports.length > 0) {
+      const latestRep = reports[0];
+      if (latestRep && latestRep.headlineText) {
+        const dt = latestRep.reportDatetime ? new Date(latestRep.reportDatetime).toLocaleString("ja-JP") : "";
+        html += "<div class='section-box'>";
+        html += "<div class='section-label'><span>府県全体の最新見出し</span><span>" + dt + "</span></div>";
+        html += "<div class='headline-text'>" + escapeHtml(latestRep.headlineText) + "</div>";
+        html += "</div>";
+      }
+    }
+
+    if (cityWarn.cancelled.length > 0) {
+      const cancelNames = cityWarn.cancelled.map(c => c.name).join("、");
+      html += "<div class='section-box'><div class='section-label'><span>直近の解除情報</span></div>";
+      html += "<div style='color:#94a3b8;font-size:12px;'>解除: " + escapeHtml(cancelNames) + "</div></div>";
+    }
+
+    const jmaOfficialUrl = JMA_BASE + "map.html#elem=all&contents=warning";
+    html += "<div class='meta-info'>出典: 気象庁ホームページ（r8防災気象情報JSON）<br>";
+    html += "<a class='jma-link' href='" + jmaOfficialUrl + "' target='_blank' rel='noopener noreferrer'>気象庁公式の警報・注意報マップを開く ↗</a></div>";
+
+    return html;
+  }
+
+   async function openDetailPopup(feature, forcedClass20Code) {
+    const reqId = ++latestPopupRequestId;
+    currentSelectedFeature = feature;
+    const baseCode = forcedClass20Code || getFeatureClass20Code(feature);
+    const relatedCodes = getRelatedClass20Codes(baseCode);
+    const activeCode = relatedCodes.includes(baseCode) ? baseCode : relatedCodes.at(0);
+    currentSelectedClass20Code = activeCode;
+
+    const meta = getAreaMetaInfo(activeCode);
+    const officeCode = meta.officeCode;
+
+    const panel = document.getElementById("detail-panel");
+    const body = document.getElementById("panel-body");
+    document.getElementById("panel-city-kana").textContent = meta.kana || "";
+    document.getElementById("panel-city-name").textContent = meta.name;
+    const subParts = [meta.officeName, meta.class10Name, meta.class15Name, "区域コード: " + activeCode].filter(Boolean);
+    document.getElementById("panel-pref-name").textContent = subParts.join(" / ");
+    body.innerHTML = "<div>警報・時系列データを取得中...</div>";
+    panel.classList.add("open");
+
+    let reports = [];
+    let tlJson = null;
+
+    if (officeCode) {
+      try {
+        const tasks = [];
+        if (!officeCache[officeCode]) {
+          tasks.push(
+            fetch(URL_OFFICE_WARN(officeCode) + "?_=" + Date.now())
+              .then(r => r.json())
+              .then(d => { officeCache[officeCode] = d; })
+          );
+        }
+        if (!timelineCache[officeCode]) {
+          tasks.push(
+            fetch(URL_TIMELINE(officeCode) + "?_=" + Date.now())
+              .then(r => r.json())
+              .then(d => { timelineCache[officeCode] = d; })
+          );
+        }
+        await Promise.all(tasks);
+        if (reqId !== latestPopupRequestId) return;
+        reports = officeCache[officeCode] || [];
+        tlJson = timelineCache[officeCode] || null;
+      } catch (e) {
+        console.error("詳細JSON取得エラー:", e);
+      }
+    }
+
+    if (reqId !== latestPopupRequestId) return;
+    renderActiveTabContent(reports, tlJson, activeCode, relatedCodes);
+  }
+
+
+  function renderActiveTabContent(reports, tlJson, activeCode, relatedCodes) {
+    const body = document.getElementById("panel-body");
+
+    let splitHtml = "";
+    if (relatedCodes && relatedCodes.length > 1) {
+      splitHtml += "<div class='split-selector'>";
+      for (const rc of relatedCodes) {
+        const m = getAreaMetaInfo(rc);
+        const isAct = rc === activeCode ? "active" : "";
+        splitHtml += "<button class='split-chip " + isAct + "' data-c20='" + rc + "'>" + escapeHtml(m.name) + "</button>";
+      }
+      splitHtml += "</div>";
+    }
+
+    if (currentActiveTab === "tab-timeline") {
+      body.innerHTML = splitHtml + renderTimelineHtml(tlJson, activeCode);
+      const chk = document.getElementById("tl-only-active");
+      if (chk) {
+        chk.addEventListener("change", (e) => {
+          showOnlyActiveTimelineRows = e.target.checked;
+          renderActiveTabContent(reports, tlJson, activeCode, relatedCodes);
+        });
+      }
+    } else {
+      body.innerHTML = splitHtml + renderTelegramHtml(reports, activeCode);
+    }
+
+    body.querySelectorAll(".split-chip").forEach(chip => {
+      chip.addEventListener("click", () => {
+        const nextCode = chip.getAttribute("data-c20");
+        openDetailPopup(currentSelectedFeature, nextCode);
+      });
+    });
+  }
+
+  async function loadBoundaryGeoJson() {
+    try {
+      const indices = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+      const results = await Promise.all(
+        indices.map(i =>
+          fetch(URL_JMA_CLASS20_GEOJSON(i))
+            .then(r => {
+              if (!r.ok) throw new Error("HTTP " + r.status);
+              return r.json();
+            })
+        )
+      );
+
+      const mergedFeatures = [];
+      for (const gj of results) {
+        if (gj && Array.isArray(gj.features)) {
+          mergedFeatures.push(...gj.features);
+        }
+      }
+
+      if (mergedFeatures.length > 1000) {
+        usingOfficialJmaPolygons = true;
+        return { type: "FeatureCollection", features: mergedFeatures };
+      }
+      throw new Error("Insufficient official features");
+    } catch (e) {
+      console.warn("気象庁公式class20s GeoJSONの直接取得に失敗したため、自治体TopoJSONへフォールバックします:", e);
+      usingOfficialJmaPolygons = false;
+      const topoRes = await fetch(URL_FALLBACK_TOPO);
+      const topoData = await topoRes.json();
+      const objectKey = Object.keys(topoData.objects)[0];
+      return topojson.feature(topoData, topoData.objects[objectKey]);
+    }
+  }
+
+  function buildPrefectureBorderLines(geojson) {
+    if (!geojson || !Array.isArray(geojson.features)) return null;
+    const edgeMap = new Map();
+
+    function processRing(ring, prefCode) {
+      if (!Array.isArray(ring) || ring.length < 2) return;
+      for (let i = 0; i < ring.length - 1; i++) {
+        const p1 = ring.at(i);
+        const p2 = ring.at(i + 1);
+        if (!p1 || !p2) continue;
+        const k1 = p1.at(0).toFixed(5) + "," + p1.at(1).toFixed(5);
+        const k2 = p2.at(0).toFixed(5) + "," + p2.at(1).toFixed(5);
+        if (k1 === k2) continue;
+        const key = k1 < k2 ? k1 + "|" + k2 : k2 + "|" + k1;
+        const existing = edgeMap.get(key);
+        if (!existing) {
+          edgeMap.set(key, { pref: prefCode, coords: [p1, p2], count: 1 });
+        } else {
+          existing.count += 1;
+          if (existing.pref !== prefCode) {
+            existing.isBorder = true;
+          }
+        }
+      }
+    }
+
+    for (const f of geojson.features) {
+      if (!f || !f.geometry) continue;
+      const c20 = getFeatureClass20Code(f);
+      const prefCode = c20 ? c20.slice(0, 2) : "00";
+      const geom = f.geometry;
+      if (geom.type === "Polygon") {
+        for (const ring of geom.coordinates) {
+          processRing(ring, prefCode);
+        }
+      } else if (geom.type === "MultiPolygon") {
+        for (const poly of geom.coordinates) {
+          for (const ring of poly) {
+            processRing(ring, prefCode);
+          }
+        }
+      }
+    }
+
+    const borderLines = [];
+    for (const item of edgeMap.values()) {
+      if (item.isBorder) {
+        borderLines.push(item.coords);
+      }
+    }
+
+    return {
+      type: "Feature",
+      geometry: {
+        type: "MultiLineString",
+        coordinates: borderLines
+      }
+    };
+  }
+
+
+   async function init() {
+    try {
+      loadCss(LEAFLET_CSS);
+      await loadScript(LEAFLET_JS);
+      await loadScript(TOPOJSON_JS);
+
+      map = L.map("map", {
+        center: [38.2682, 140.8694],
+        zoom: 8,
+        zoomControl: true
+      });
+
+      floodLayerGroup = L.layerGroup().addTo(map);
+
+      setStatus("エリア定義・警報発表区域ポリゴン読込中...");
+      const [areaRes, geojson] = await Promise.all([
+        fetch(URL_AREA),
+        loadBoundaryGeoJson()
+      ]);
+      areaData = await areaRes.json();
+
+      layerByClass20 = {};
+      layerByPrefix5 = {};
+
+      geoLayer = L.geoJSON(geojson, {
+        style: styleFeature,
+        onEachFeature: function(feature, layer) {
+          const c20Code = getFeatureClass20Code(feature);
+          if (c20Code) {
+            layerByClass20[c20Code] = layer;
+            if (!layerByPrefix5[c20Code.slice(0, 5)]) {
+              layerByPrefix5[c20Code.slice(0, 5)] = layer;
+            }
+          }
+
+          layer.on({
+            mouseover: function(e) {
+              const target = e.target;
+              if (target !== currentSelectedLayer) {
+                target.setStyle({ weight: 2.0, color: "#38bdf8" });
+              }
+            },
+            mouseout: function(e) {
+              const target = e.target;
+              target.setStyle(styleFeature(target.feature));
+            },
+            click: function(e) {
+              L.DomEvent.stopPropagation(e);
+              selectLayer(layer);
+              openDetailPopup(feature, null);
+            }
+          });
+        }
+      }).addTo(map);
+
+            const prefBorders = buildPrefectureBorderLines(geojson);
+      if (prefBorders) {
+        prefLayer = L.geoJSON(prefBorders, {
+          interactive: false,
+          style: function() {
+            return {
+              weight: 2.2,
+              opacity: 1.0,
+              color: "#f8fafc"
+            };
+          }
+        }).addTo(map);
+      }
+
+      await fetchAllData();
+      document.getElementById("reload-btn").addEventListener("click", fetchAllData);
+      document.getElementById("close-panel-btn").addEventListener("click", () => {
+        document.getElementById("detail-panel").classList.remove("open");
+        selectLayer(null);
+      });
+
+      const historyPanel = document.getElementById("history-panel");
+      const toggleHistoryBtn = document.getElementById("toggle-history-btn");
+      toggleHistoryBtn.addEventListener("click", () => {
+        const isHidden = historyPanel.classList.toggle("hidden");
+        toggleHistoryBtn.classList.toggle("active-toggle", !isHidden);
+      });
+      document.getElementById("close-history-btn").addEventListener("click", () => {
+        historyPanel.classList.add("hidden");
+        toggleHistoryBtn.classList.remove("active-toggle");
+      });
+
+
+      document.getElementById("toggle-flood").addEventListener("change", (e) => {
+        if (e.target.checked) {
+          map.addLayer(floodLayerGroup);
+        } else {
+          map.removeLayer(floodLayerGroup);
+        }
+      });
+
+      document.querySelectorAll(".tab-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+          btn.classList.add("active");
+          currentActiveTab = btn.getAttribute("data-tab");
+          if (currentSelectedFeature && currentSelectedClass20Code) {
+            const meta = getAreaMetaInfo(currentSelectedClass20Code);
+            const officeCode = meta.officeCode;
+            const related = getRelatedClass20Codes(currentSelectedClass20Code);
+            renderActiveTabContent(officeCache[officeCode] || [], timelineCache[officeCode] || null, currentSelectedClass20Code, related);
+          }
+        });
+      });
+
+    } catch (err) {
+      console.error(err);
+      setStatus("読込エラーが発生しました");
+    }
+  }
+window.jumpWarningRegion = function(lat, lon, z) {
+  if (map) map.flyTo([lat, lon], z, { duration: 0.6 });
+};
+window.addEventListener("message", (e) => {
+  if (e.data && e.data.type === "JUMP_REGION" && map) {
+    map.flyTo([e.data.wLat, e.data.wLon], e.data.wZoom, { duration: 0.6 });
+  }
+});
+
+  init();
+})();
+
+</script>
+</body>
+</html>

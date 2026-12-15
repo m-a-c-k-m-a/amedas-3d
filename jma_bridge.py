@@ -9,6 +9,8 @@ JMA_HOST = "https:" + S + S + "www.data.jma.go.jp"
 AMEDAS_HOST = "https:" + S + S + "www.jma.go.jp"
 META_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jma_station_meta.json")
 CACHE = {}
+PDF_CACHE = {}
+PROGRESS = {"done": 0, "total": 0, "date": ""}
 ST_META = None
 
 WIND_MAP = {
@@ -120,17 +122,20 @@ def fetch_one_station(args):
         return aid, hourly
     except Exception:
         return aid, {}
-
 def get_day_data(date_str):
     if date_str in CACHE:
         return CACHE[date_str]
     y, m, d = map(int, date_str.split("-"))
     tbl, meta = load_station_meta()
     tasks = [(aid, meta[aid], y, m, d) for aid in tbl if aid in meta]
+    PROGRESS["date"] = date_str
+    PROGRESS["done"] = 0
+    PROGRESS["total"] = len(tasks)
     print(f"[{date_str}] 気象庁過去データ取得開始（全{len(tasks)}地点）...")
     day_result = {h: {} for h in range(1, 25)}
     with ThreadPoolExecutor(max_workers=20) as ex:
         for aid, hourly in ex.map(fetch_one_station, tasks):
+            PROGRESS["done"] += 1
             for hr, vals in hourly.items():
                 if hr in day_result:
                     day_result[hr][aid] = vals
@@ -140,14 +145,79 @@ def get_day_data(date_str):
     print(f"[{date_str}] 取得完了！")
     return day_result
 
+def fetch_short_forecast_pdf(dt_str):
+    if dt_str in PDF_CACHE:
+        return PDF_CACHE[dt_str], f"tkaisetu_{dt_str}.pdf"
+    try:
+        y, m, d, hh = map(int, dt_str.split("-"))
+        target_dt = datetime(y, m, d, hh)
+    except Exception:
+        return None, "Invalid dt format"
+
+    if target_dt.hour >= 15:
+        slot_dt = target_dt.replace(hour=15, minute=40)
+    elif target_dt.hour >= 3:
+        slot_dt = target_dt.replace(hour=3, minute=40)
+    else:
+        slot_dt = (target_dt - timedelta(days=1)).replace(hour=15, minute=40)
+
+    ymdhm = slot_dt.strftime("%Y%m%d%H%M")
+    latest_url = f"{JMA_HOST}{S}yoho{S}data{S}jishin{S}kaisetsu_tanki_latest.pdf"
+    alt_latest = f"{AMEDAS_HOST}{S}bosai{S}forecast{S}data{S}kaisetsu{S}tanki_latest.pdf"
+    arch_url = f"https:{S}{S}n-kishou.com{S}ee{S}image4{S}lfax{S}tkaisetu_{ymdhm}.pdf"
+
+    now_jst = datetime.utcnow() + timedelta(hours=9)
+    if (now_jst - target_dt).total_seconds() <= 16 * 3600:
+        urls = [latest_url, alt_latest, arch_url]
+    else:
+        urls = [arch_url, latest_url, alt_latest]
+
+    for u in urls:
+        try:
+            req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
+            data = urllib.request.urlopen(req, timeout=12).read()
+            if data.startswith(b"%PDF"):
+                if len(PDF_CACHE) >= 30:
+                    PDF_CACHE.pop(next(iter(PDF_CACHE)))
+                PDF_CACHE[dt_str] = data
+                return data, f"tkaisetu_{ymdhm}.pdf"
+        except Exception:
+            continue
+    return None, "PDF not found"
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         if parsed.path == S:
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
-            self.wfile.write("JMA Bridge Server OK".encode("utf-8"))
+            self.wfile.write("JMA Bridge Server OK v2".encode("utf-8"))
+        elif parsed.path == S + "jma_progress":
+            body = json.dumps(PROGRESS, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(body)
+        elif parsed.path == S + "jma_short_pdf":
+            qs = parse_qs(parsed.query)
+            dt_str = qs.get("dt", [""])[0]
+            pdf_bytes, info = fetch_short_forecast_pdf(dt_str)
+            if pdf_bytes is None:
+                self.send_response(404)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(json.dumps({"ok": False, "error": info}).encode("utf-8"))
+            else:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/pdf")
+                self.send_header("Content-Disposition", f'inline; filename="{info}"')
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(pdf_bytes)
         elif parsed.path == S + "jma_past":
             qs = parse_qs(parsed.query)
             dt_str = qs.get("dt", [""])[0]
@@ -174,6 +244,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(json.dumps({"ok": False, "error": str(e)}).encode("utf-8"))
         else:
             self.send_response(404)
+            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
 
     def log_message(self, format, *args):
