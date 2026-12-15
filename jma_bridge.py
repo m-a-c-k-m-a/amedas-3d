@@ -167,11 +167,10 @@ def fetch_short_forecast_pdf(dt_str):
     arch_url = f"https:{S}{S}n-kishou.com{S}ee{S}image4{S}lfax{S}tkaisetu_{ymdhm}.pdf"
 
     now_jst = datetime.utcnow() + timedelta(hours=9)
-    if (now_jst - target_dt).total_seconds() <= 16 * 3600:
+    if (now_jst - target_dt).total_seconds() <= 24 * 3600:
         urls = [latest_url, alt_latest, arch_url]
     else:
-        urls = [arch_url, latest_url, alt_latest]
-
+        urls = [arch_url]
     for u in urls:
         try:
             req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
