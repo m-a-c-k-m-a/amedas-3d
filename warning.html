@@ -75,7 +75,19 @@ table.tl-table { width: 100%; border-collapse: collapse; font-size: 11px; text-a
 .meta-info { font-size: 11px; color: #94a3b8; border-top: 1px solid #334155; padding-top: 8px; }
 .jma-link { color: #38bdf8; text-decoration: none; font-weight: 600; }
 
+#toast-container { position: fixed; top: 54px; right: 14px; z-index: 2000; display: flex; flex-direction: column; gap: 8px; max-width: 340px; pointer-events: none; }
+.toast-card { pointer-events: auto; background: rgba(15, 23, 42, 0.96); border: 1px solid #38bdf8; border-left: 5px solid #38bdf8; border-radius: 8px; padding: 10px 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.75); cursor: pointer; animation: toastIn 0.25s ease-out; }
+.toast-card.lv-5 { border-color: #a855f7; }
+.toast-card.lv-4 { border-color: rgb(170, 0, 170); }
+.toast-card.lv-3 { border-color: rgb(255, 40, 0); }
+.toast-card.lv-2 { border-color: rgb(242, 231, 0); }
+.toast-title { font-size: 11px; font-weight: 700; color: #38bdf8; margin-bottom: 3px; display: flex; justify-content: space-between; }
+.toast-area { font-size: 13px; font-weight: 700; color: #f8fafc; margin-bottom: 4px; }
+.toast-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+@keyframes toastIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
+
   </style>
+
 </head>
 <body>
 
@@ -88,11 +100,14 @@ table.tl-table { width: 100%; border-collapse: collapse; font-size: 11px; text-a
     <label class="toggle-pill" title="気象庁 flood_xml.json の発表中河川を重ね合わせ表示">
       <input type="checkbox" id="toggle-flood" checked /> 河川氾濫情報（flood）
     </label>
+    <button id="toggle-notify-btn" title="1分ごとに自動チェックし、新着発表があれば通知します">通知OFF</button>
        <button id="toggle-history-btn" class="active-toggle">全国の発表履歴</button>
 
        <button id="reload-btn" class="primary">最新データ取得</button>
   </div>
 </header>
+
+<div id="toast-container"></div>
 
 <div id="map-container">
   <div id="map"></div>
@@ -254,10 +269,108 @@ table.tl-table { width: 100%; border-collapse: collapse; font-size: 11px; text-a
   let currentSelectedClass20Code = null;
   let currentActiveTab = "tab-timeline";
   let showOnlyActiveTimelineRows = false;
-  let layerByClass20 = {};
+   let layerByClass20 = {};
   let layerByPrefix5 = {};
+  let notifyEnabled = false;
+  let seenEntryKeys = null;
+  let autoPollTimer = null;
+
+  function makeEntryUniqueKey(item) {
+    const badgesStr = (item.badges || []).map(b => b.name).join(",");
+    return [item.type, item.areaCode || item.title, item.reportDatetime, badgesStr].join("|");
+  }
+
+  function playAlertTone(maxLevel) {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = maxLevel >= 3 ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(maxLevel >= 4 ? 880 : maxLevel === 3 ? 660 : 523.25, ctx.currentTime);
+      gain.gain.setValueAtTime(0.12, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.45);
+    } catch (e) {}
+  }
+
+  function triggerNewAlertNotification(newItems) {
+    if (!notifyEnabled || !newItems || newItems.length === 0) return;
+    const topItem = newItems[0];
+    const maxLv = Math.max(...newItems.map(it => it.maxLevel || 2));
+    playAlertTone(maxLv);
+
+    const container = document.getElementById("toast-container");
+    if (container) {
+      const showList = newItems.slice(0, 4);
+      for (const item of showList) {
+        const card = document.createElement("div");
+        card.className = "toast-card lv-" + item.maxLevel;
+
+        const titleDiv = document.createElement("div");
+        titleDiv.className = "toast-title";
+        const s1 = document.createElement("span");
+        s1.textContent = "新着発表（" + item.subtitle + "）";
+        const s2 = document.createElement("span");
+        s2.textContent = "×";
+        titleDiv.appendChild(s1);
+        titleDiv.appendChild(s2);
+
+        const areaDiv = document.createElement("div");
+        areaDiv.className = "toast-area";
+        areaDiv.textContent = item.title;
+
+        const badgeWrap = document.createElement("div");
+        badgeWrap.className = "toast-badges";
+        for (const b of item.badges) {
+          const sp = document.createElement("span");
+          sp.className = "history-badge lv-" + b.level;
+          sp.textContent = b.name;
+          badgeWrap.appendChild(sp);
+        }
+
+        card.appendChild(titleDiv);
+        card.appendChild(areaDiv);
+        card.appendChild(badgeWrap);
+
+        card.addEventListener("click", () => {
+          card.remove();
+          if (item.type === "flood" && item.latlng) {
+            map.flyTo(item.latlng, Math.max(map.getZoom(), 10), { duration: 0.7 });
+            openFloodDetailPopup(item.floodInfo);
+          } else if (item.areaCode) {
+            jumpToAreaCode(item.areaCode);
+          }
+        });
+
+        container.appendChild(card);
+        setTimeout(() => { if (card.parentNode) card.remove(); }, 12000);
+      }
+    }
+
+    if ("Notification" in window && Notification.permission === "granted") {
+      const extra = newItems.length > 1 ? " ほか" + (newItems.length - 1) + "件" : "";
+      const bodyText = topItem.title + "：" + topItem.badges.map(b => b.name).join("・") + extra;
+      const n = new Notification("気象庁 新着警報・注意報", { body: bodyText });
+      n.onclick = () => {
+        window.focus();
+        if (topItem.type === "flood" && topItem.latlng) {
+          map.flyTo(topItem.latlng, Math.max(map.getZoom(), 10), { duration: 0.7 });
+          openFloodDetailPopup(topItem.floodInfo);
+        } else if (topItem.areaCode) {
+          jumpToAreaCode(topItem.areaCode);
+        }
+        n.close();
+      };
+    }
+  }
 
   function loadScript(src) {
+
     return new Promise((resolve, reject) => {
       const s = document.createElement("script");
       s.src = src;
@@ -695,15 +808,30 @@ table.tl-table { width: 100%; border-collapse: collapse; font-size: 11px; text-a
     activeWarningsByClass20 = parseWarningReports(warnData);
 
     const historyEntries = buildNationalHistory(warnData, floodList);
+    const currentKeys = new Set(historyEntries.map(makeEntryUniqueKey));
+    if (seenEntryKeys !== null) {
+      const newlyArrived = historyEntries.filter(it => !seenEntryKeys.has(makeEntryUniqueKey(it)));
+      if (newlyArrived.length > 0) {
+        triggerNewAlertNotification(newlyArrived);
+      }
+    }
+    seenEntryKeys = currentKeys;
     renderHistoryList(historyEntries);
 
     if (geoLayer) {
-      geoLayer.setStyle(styleFeature);
-      if (currentSelectedLayer) {
-        currentSelectedLayer.setStyle({ weight: 2.5, color: "#38bdf8" });
+      geoLayer.eachLayer(function(layer) {
+        if (layer.feature) {
+          layer.setStyle(styleFeature(layer.feature));
+          if (typeof layer.redraw === "function") layer.redraw();
+        }
+      });
+      if (currentSelectedLayer && currentSelectedLayer.feature) {
+        currentSelectedLayer.setStyle(Object.assign({}, styleFeature(currentSelectedLayer.feature), { weight: 2.5, color: "#38bdf8" }));
         currentSelectedLayer.bringToFront();
       }
     }
+
+
 
     const now = new Date();
     const polyTag = usingOfficialJmaPolygons ? "公式警報区域" : "自治体境界";
@@ -1209,7 +1337,31 @@ table.tl-table { width: 100%; border-collapse: collapse; font-size: 11px; text-a
 
       await fetchAllData();
       document.getElementById("reload-btn").addEventListener("click", fetchAllData);
+
+      const notifyBtn = document.getElementById("toggle-notify-btn");
+      notifyBtn.addEventListener("click", async () => {
+        notifyEnabled = !notifyEnabled;
+        if (notifyEnabled) {
+          if ("Notification" in window && Notification.permission === "default") {
+            await Notification.requestPermission();
+          }
+          notifyBtn.textContent = "通知ON（1分自動更新）";
+          notifyBtn.classList.add("active-toggle");
+          if (!autoPollTimer) {
+            autoPollTimer = setInterval(fetchAllData, 60000);
+          }
+        } else {
+          notifyBtn.textContent = "通知OFF";
+          notifyBtn.classList.remove("active-toggle");
+          if (autoPollTimer) {
+            clearInterval(autoPollTimer);
+            autoPollTimer = null;
+          }
+        }
+      });
+
       document.getElementById("close-panel-btn").addEventListener("click", () => {
+
         document.getElementById("detail-panel").classList.remove("open");
         selectLayer(null);
       });
@@ -1257,10 +1409,23 @@ window.jumpWarningRegion = function(lat, lon, z) {
   if (map) map.flyTo([lat, lon], z, { duration: 0.6 });
 };
 window.addEventListener("message", (e) => {
-  if (e.data && e.data.type === "JUMP_REGION" && map) {
+  if (!e.data || !map) return;
+  if (e.data.type === "JUMP_REGION") {
     map.flyTo([e.data.wLat, e.data.wLon], e.data.wZoom, { duration: 0.6 });
+  } else if (e.data.type === "REFRESH_VIEW") {
+    map.invalidateSize();
+    if (geoLayer) {
+      geoLayer.eachLayer(function(layer) {
+        if (layer.feature) {
+          layer.setStyle(styleFeature(layer.feature));
+          if (typeof layer.redraw === "function") layer.redraw();
+        }
+      });
+    }
   }
 });
+
+
 
   init();
 })();

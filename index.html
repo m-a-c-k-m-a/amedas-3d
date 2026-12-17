@@ -59,7 +59,12 @@
     document.getElementById('btn-warning').classList.toggle('active', mode === 'warning');
     document.getElementById('f-amedas').classList.toggle('hidden', mode !== 'amedas');
     document.getElementById('f-warning').classList.toggle('hidden', mode !== 'warning');
+    if (mode === 'warning') {
+      document.getElementById('f-warning').contentWindow.postMessage({ type: 'REFRESH_VIEW' }, '*');
+    }
   }
+
+
     function selectRegion(btn, lon, lat, zoom3d, wLat, wLon, wZoom) {
     document.querySelectorAll('.reg-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');

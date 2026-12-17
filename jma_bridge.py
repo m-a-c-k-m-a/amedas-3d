@@ -133,7 +133,7 @@ def get_day_data(date_str):
     PROGRESS["total"] = len(tasks)
     print(f"[{date_str}] 気象庁過去データ取得開始（全{len(tasks)}地点）...")
     day_result = {h: {} for h in range(1, 25)}
-    with ThreadPoolExecutor(max_workers=20) as ex:
+    with ThreadPoolExecutor(max_workers=12) as ex:
         for aid, hourly in ex.map(fetch_one_station, tasks):
             PROGRESS["done"] += 1
             for hr, vals in hourly.items():
@@ -142,8 +142,11 @@ def get_day_data(date_str):
     if len(CACHE) > 15:
         CACHE.clear()
     CACHE[date_str] = day_result
+    PROGRESS["done"] = 0
+    PROGRESS["total"] = 0
     print(f"[{date_str}] 取得完了！")
     return day_result
+
 
 def fetch_short_forecast_pdf(dt_str):
     if dt_str in PDF_CACHE:
@@ -217,6 +220,23 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.end_headers()
                 self.wfile.write(pdf_bytes)
+
+        elif parsed.path == S + "jma_past_day":
+            qs = parse_qs(parsed.query)
+            q_date = qs.get("date", [""])[0]
+            try:
+                day_map = get_day_data(q_date)
+                body = json.dumps({"ok": True, "days": day_map}, ensure_ascii=False).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(body)
+            except Exception as e:
+                self.send_response(500)
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(json.dumps({"ok": False, "error": str(e)}).encode("utf-8"))
         elif parsed.path == S + "jma_past":
             qs = parse_qs(parsed.query)
             dt_str = qs.get("dt", [""])[0]
@@ -250,6 +270,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 if __name__ == "__main__":
+    load_station_meta()
     port = int(os.environ.get("PORT", 8765))
     print(f"Server running on port {port}")
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()

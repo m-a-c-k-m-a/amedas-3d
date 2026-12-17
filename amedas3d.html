@@ -1841,6 +1841,15 @@ function applyFilter() {
           table = await fetch(BASE + 'const' + S + 'amedastable.json').then(function(r) { return r.json(); });
         }
 
+        const getBridgeOrigin = function() {
+          const S = String.fromCharCode(47);
+          const h = location.hostname;
+          if (!h || h === 'localhost' || h === '127.0.0.1' || location.protocol === 'file:') {
+            return 'http:' + S + S + '127.0.0.1:8765';
+          }
+          return 'https:' + S + S + 'amedas-3d.' + 'onrender.com';
+        };
+
         const diffDays = (latestDt.getTime() - targetDt.getTime()) / (24 * 3600000);
         const useLocalBridge = (diffDays >= 8.5);
         allPts = [];
@@ -1848,10 +1857,20 @@ function applyFilter() {
         if (metric === 'none') {
           // アメダス非表示
         } else if (useLocalBridge) {
-          setLoading(true, '気象庁過去アーカイブ取得中（初回は数十秒かかります）...');
-          const bridgeBase = 'https:' + S + S + 'amedas-3d.onrender.com' + S + 'jma_past?dt=';
-          const fmtBridge = function(d) {
-            return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + '-' + pad2(d.getHours());
+          const bOrigin = getBridgeOrigin();
+          const dayCache = {};
+          const getPastHourMap = async function(d) {
+            const adj = (d.getHours() === 0) ? new Date(d.getTime() - 3600000) : d;
+            const hr = (d.getHours() === 0) ? 24 : d.getHours();
+            const dStr = adj.getFullYear() + '-' + pad2(adj.getMonth() + 1) + '-' + pad2(adj.getDate());
+            if (!dayCache[dStr]) {
+              const res = await fetch(bOrigin + S + 'jma_past_day?date=' + dStr).catch(function() { return null; });
+              if (!res || !res.ok) throw new Error('過去データ取得に失敗しました（サーバー応答エラー）');
+              const js = await res.json();
+              if (!js.ok) throw new Error(js.error || '過去データ取得エラー');
+              dayCache[dStr] = js.days || {};
+            }
+            return dayCache[dStr][String(hr)] || {};
           };
 
           const needHours = [];
@@ -1864,40 +1883,36 @@ function applyFilter() {
             needHours.push(targetDt);
           }
 
-                    const pastMaps = [];
-          const progUrl = 'https:' + S + S + 'amedas-3d.' + 'onrender.com' + S + 'jma_progress';
-          let curStep = 0;
+          const pastMaps = [];
+          const progUrl = bOrigin + S + 'jma_progress';
+          let progStopped = false;
           setLoading(true, '過去アーカイブ取得中: サーバー接続中...');
 
           const progTimer = setInterval(async function() {
-            if (myGen !== loadGen) return;
+            if (progStopped || myGen !== loadGen) return;
             try {
               const pr = await fetch(progUrl + '?t=' + Date.now());
+              if (progStopped || myGen !== loadGen) return;
               if (pr.ok) {
                 const pg = await pr.json();
-                if (pg.total > 0) {
+                if (!progStopped && pg.total > 0) {
                   const pct = Math.min(99, Math.round((pg.done / pg.total) * 100));
-                  setLoading(true, '過去データ取得中 [' + (curStep + 1) + '/' + needHours.length + '時間目]: ' + pg.done + ' / ' + pg.total + '地点 (' + pct + '%)');
+                  setLoading(true, '過去データ取得中 (' + pg.date + '): ' + pg.done + ' / ' + pg.total + '地点 (' + pct + '%)');
                 }
               }
             } catch (e) {}
-          }, 1000);
+          }, 800);
 
           try {
             for (let i = 0; i < needHours.length; i++) {
-              curStep = i;
-              const res = await fetch(bridgeBase + fmtBridge(needHours[i])).catch(function() { return null; });
-              if (!res || !res.ok) {
-                throw new Error('過去データ取得に失敗しました（サーバー応答エラー）');
-              }
-              const js = await res.json();
-              if (!js.ok) throw new Error(js.error || '過去データ取得エラー');
-              pastMaps.push(js.data);
+              pastMaps.push(await getPastHourMap(needHours[i]));
             }
           } finally {
+            progStopped = true;
             clearInterval(progTimer);
           }
           if (myGen !== loadGen) return;
+
 
 
           for (const [id, v] of Object.entries(table)) {
@@ -2176,21 +2191,34 @@ async function openStationChart(station) {
     const series = [];
 
     if (useLocalBridge) {
-      const bridgeBase = 'https:' + S + S + 'amedas-3d.onrender.com' + S + 'jma_past?dt=';
+      const hName = location.hostname;
+      const bOrigin = (!hName || hName === 'localhost' || hName === '127.0.0.1' || location.protocol === 'file:')
+        ? ('http:' + S + S + '127.0.0.1:8765')
+        : ('https:' + S + S + 'amedas-3d.' + 'onrender.com');
       const fmtBridge = function(d) {
         return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + '-' + pad2(d.getHours());
       };
-      const reqDates = [];
+      const daySet = new Set();
       for (let h = fetchHours - 1; h >= 0; h--) {
-        reqDates.push(new Date(latestDt.getTime() - h * 3600000));
+        const d = new Date(latestDt.getTime() - h * 3600000);
+        const adj = (d.getHours() === 0) ? new Date(d.getTime() - 3600000) : d;
+        daySet.add(adj.getFullYear() + '-' + pad2(adj.getMonth() + 1) + '-' + pad2(adj.getDate()));
       }
-      const resList = await Promise.all(reqDates.map(function(d) {
-        return fetch(bridgeBase + fmtBridge(d)).then(function(r) { return r.ok ? r.json() : null; }).catch(function() { return null; });
+      const dayMaps = {};
+      await Promise.all([...daySet].map(async function(dStr) {
+        const r = await fetch(bOrigin + S + 'jma_past_day?date=' + dStr).catch(function() { return null; });
+        const js = (r && r.ok) ? await r.json() : null;
+        dayMaps[dStr] = js?.days || {};
       }));
       const pastByKey = {};
-      reqDates.forEach(function(d, idx) {
-        pastByKey[fmtBridge(d)] = resList[idx]?.data?.[stId] || {};
-      });
+      for (let h = fetchHours - 1; h >= 0; h--) {
+        const d = new Date(latestDt.getTime() - h * 3600000);
+        const adj = (d.getHours() === 0) ? new Date(d.getTime() - 3600000) : d;
+        const hr = (d.getHours() === 0) ? 24 : d.getHours();
+        const dStr = adj.getFullYear() + '-' + pad2(adj.getMonth() + 1) + '-' + pad2(adj.getDate());
+        pastByKey[fmtBridge(d)] = dayMaps[dStr]?.[String(hr)]?.[stId] || {};
+      }
+
 
       for (let h = hours - 1; h >= 0; h--) {
         const d = new Date(latestDt.getTime() - h * 3600000);
@@ -2312,10 +2340,15 @@ function drawChart(ctx, w, h, series) {
     gridSteps = Math.max(2, Math.round((maxVal - minVal) / stepDeg));
   } else if (metric === 'wind') {
     const vals = series.map(s => s.wind).filter(v => v !== null);
-    maxVal = Math.max(4, Math.ceil((vals.length ? Math.max(...vals) : 4) / 4) * 4);
+    const peakW = vals.length ? Math.max(...vals) : 0;
+    maxVal = Math.max(10, Math.ceil(peakW / 10) * 10);
+    gridSteps = 5;
   } else {
-    maxVal = Math.max(10, ...series.map(s => s.acc));
+    const peakR = Math.max(0, ...series.map(s => s.acc));
+    maxVal = Math.max(10, Math.ceil(peakR / 10) * 10);
+    gridSteps = 5;
   }
+
 
   ctx.strokeStyle = '#1e293b'; ctx.fillStyle = '#cbd5e1'; ctx.font = '24px sans-serif'; ctx.lineWidth = 2;
   ctx.textAlign = 'left';
@@ -3267,8 +3300,13 @@ async function openShortForecastPdf() {
   const q = dt.getFullYear() + '-' + p(dt.getMonth() + 1) + '-' + p(dt.getDate()) + '-' + targetH;
   const label = dt.getFullYear() + '年' + (dt.getMonth() + 1) + '月' + dt.getDate() + '日 ' + targetH + '時基準 短期予報解説資料';
 
-  const S = String.fromCharCode(47);
-  const pdfUrl = 'https:' + S + S + 'amedas-3d.' + 'onrender.com' + S + 'jma_short_pdf?dt=' + q;
+   const S = String.fromCharCode(47);
+  const hName = location.hostname;
+  const bOrigin = (!hName || hName === 'localhost' || hName === '127.0.0.1' || location.protocol === 'file:')
+    ? ('http:' + S + S + '127.0.0.1:8765')
+    : ('https:' + S + S + 'amedas-3d.' + 'onrender.com');
+  const pdfUrl = bOrigin + S + 'jma_short_pdf?dt=' + q;
+
   const jmaOfficialUrl = ['https:', '', 'www.data.jma.go.jp', 'yoho', 'data', 'jishin', 'kaisetsu_tanki_latest.pdf'].join(S);
 
   const modal = document.getElementById('pdf-modal');
