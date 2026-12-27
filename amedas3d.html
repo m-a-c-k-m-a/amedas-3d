@@ -148,9 +148,12 @@
     <div id="info-controls" style="display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px;">
       <div class="row" style="margin:0; gap:4px;">
         <label>要素:</label>
-        <select id="metricSel" onchange="this.blur(); onMetricChange();" style="padding:3px 5px; font-weight:bold; color:#38bdf8;">
+                <select id="metricSel" onchange="this.blur(); onMetricChange();" style="padding:3px 5px; font-weight:bold; color:#38bdf8;">
           <option value="rain" selected>降水量</option>
+          <option value="snow">積雪深(cm)</option>
           <option value="temp">気温(℃)</option>
+          <option value="maxTemp">最高気温(℃)</option>
+          <option value="minTemp">最低気温(℃)</option>
           <option value="tempDiff">気温偏差(前日比)</option>
           <option value="wind">風向・風速</option>
           <option value="none">なし（衛星・気圧）</option>
@@ -383,6 +386,16 @@ const TEMP_LEVELS_WINTER = [
   { min: -99, color: '#f8fafc', label: '-10℃未満' }
 ];
 
+const SNOW_LEVELS = [
+  { min: 300, color: '#a855f7', label: '300cm〜' },
+  { min: 200, color: '#ff2a2a', label: '200cm〜' },
+  { min: 150, color: '#f571b3', label: '150cm〜' },
+  { min: 100, color: '#ff8c00', label: '100cm〜' },
+  { min: 50,  color: '#ffd700', label: '50cm〜' },
+  { min: 20,  color: '#22c55e', label: '20cm〜' },
+  { min: 1,   color: '#00bfff', label: '1cm〜' }
+];
+
 const WIND_LEVELS = [
   { min: 25, color: '#a855f7', label: '25m/s〜' },
   { min: 20, color: '#ff2a2a', label: '20m/s〜' },
@@ -416,11 +429,13 @@ const TEMP_DIFF_LEVELS = [
 function getActiveLevels() {
   const m = getActiveMetric();
   if (m === 'none') return [];
-  if (m === 'temp') return isWinterSeason() ? TEMP_LEVELS_WINTER : TEMP_LEVELS_SUMMER;
+  if (m === 'snow') return SNOW_LEVELS;
+  if (m === 'temp' || m === 'maxTemp' || m === 'minTemp') return isWinterSeason() ? TEMP_LEVELS_WINTER : TEMP_LEVELS_SUMMER;
   if (m === 'tempDiff') return TEMP_DIFF_LEVELS;
   if (m === 'wind') return WIND_LEVELS;
   return RAIN_LEVELS;
 }
+
 
 function refreshRainLevels(spanHours, is10m) {
   const steps = getThresholdSteps(spanHours, is10m);
@@ -1349,9 +1364,9 @@ entry.img.onerror = () => { activeLoads--; pumpTiles(); };
         }
       }
 
-            // 4. グラフ描画（降水量=2D/3D切替、気温・風向風速=常に2D表示・標高ズレなし）
+      // 4. グラフ描画（降水量・積雪深=2D/3D切替、気温・風向風速=常に2D表示・標高ズレなし）
       const metric = getActiveMetric();
-      const isFlat = (metric !== 'rain') || document.getElementById('flatBars')?.checked;
+      const isFlat = (metric !== 'rain' && metric !== 'snow') || document.getElementById('flatBars')?.checked;
 
       if (table && metric !== 'none') {
         ctx.fillStyle = isLight ? 'rgba(71,85,105,0.45)' : '#475569';
@@ -1365,10 +1380,12 @@ entry.img.onerror = () => { activeLoads--; pumpTiles(); };
       bars = pts.map(p => {
         const b = proj(p.lon, p.lat, 0, 0);
 
-        const hMm = (!isFlat && p.rain > 0) ? p.rain + 8 : 0;
+        const scaledVal = (metric === 'snow') ? p.rain * 1.3 : p.rain;
+        const hMm = (!isFlat && scaledVal > 0) ? scaledVal + 8 : 0;
         const t = isFlat ? b : proj(p.lon, p.lat, hMm, 0);
         return { ...p, b, t };
       }).sort((a, b) => a.b.d - b.b.d);
+
 
       const halfW = Math.max(3.4, Math.min(10, zoom * 0.2));
       const tilt = Math.cos(pitch);
@@ -1591,12 +1608,21 @@ onmousemove = e => {
         const kanaTag = hit.kana ? ' <span style="font-size:10px; color:#94a3b8;">(' + hit.kana + ')</span>' : '';
         tip.style.left = (e.clientX + 12) + 'px';
         tip.style.top = (e.clientY + 12) + 'px';
-                if (metric === 'temp') {
+                if (metric === 'snow') {
+          tip.innerHTML = '<b>' + hit.name + '</b>' + kanaTag + '<br>積雪深: <b>' + Math.round(hit.rain) + ' cm</b>';
+        } else if (metric === 'temp') {
           tip.innerHTML = '<b>' + hit.name + '</b>' + kanaTag + '<br>気温: <b>' + hit.rain.toFixed(1) + ' ℃</b>';
+        } else if (metric === 'maxTemp') {
+          const tStr = hit.extTime ? '（' + hit.extTime + '）' : '';
+          tip.innerHTML = '<b>' + hit.name + '</b>' + kanaTag + '<br>最高気温: <b>' + hit.rain.toFixed(1) + ' ℃</b>' + tStr;
+        } else if (metric === 'minTemp') {
+          const tStr = hit.extTime ? '（' + hit.extTime + '）' : '';
+          tip.innerHTML = '<b>' + hit.name + '</b>' + kanaTag + '<br>最低気温: <b>' + hit.rain.toFixed(1) + ' ℃</b>' + tStr;
         } else if (metric === 'tempDiff') {
           const sign = hit.rain > 0 ? '+' : '';
           tip.innerHTML = '<b>' + hit.name + '</b>' + kanaTag + '<br>前日同刻比: <b>' + sign + hit.rain.toFixed(1) + ' ℃</b>' + (hit.curTemp !== undefined ? '（現在 ' + hit.curTemp.toFixed(1) + '℃）' : '');
         } else if (metric === 'wind') {
+
 
           const dirs = ['静穏','北北東','北東','東北東','東','東南東','南東','南南東','南','南南西','南西','西南西','西','西北西','北西','北北西','北'];
           const dStr = dirs[hit.windDir || 0] || '';
@@ -1696,10 +1722,9 @@ function updateRanking(sourcePts) {
     window._top10Stations = [];
     return [];
   }
-
   const orderLabel = (m === 'tempDiff')
     ? (rankAsc ? '▼ 冷え込み順' : '▲ 上昇順')
-    : (m === 'temp')
+    : (m === 'temp' || m === 'maxTemp' || m === 'minTemp')
     ? (rankAsc ? '▼ 低い順' : '▲ 高い順')
     : (rankAsc ? '▼ 少ない順' : '▲ 多い順');
 
@@ -1715,14 +1740,18 @@ function updateRanking(sourcePts) {
     const badgeColor = col(p.rain);
     const pref = RANK_PREF[String(p.id).slice(0, 2)];
     const prefTag = pref ? '<span style="color:#94a3b8; font-size:12px; margin-left:4px;">(' + pref + ')</span>' : '';
+    const timeTag = p.extTime ? '<span style="color:#94a3b8; font-size:11px; margin-left:4px;">' + p.extTime + '</span>' : '';
+    const valStr = (m === 'snow') ? (Math.round(p.rain) + 'cm')
+      : ((m === 'tempDiff' && p.rain > 0 ? '+' : '') + p.rain.toFixed(1) + ((m === 'temp' || m === 'maxTemp' || m === 'minTemp' || m === 'tempDiff') ? '℃' : m === 'wind' ? 'm/s' : 'mm'));
     return '<div onclick="openTopStation(' + idx + ')" style="display:flex; justify-content:space-between; align-items:center; padding:7px 8px; border-bottom:1px solid rgba(51,65,85,0.65); cursor:pointer; border-radius:5px;" onmouseover="this.style.background=\'rgba(56,189,248,0.2)\'" onmouseout="this.style.background=\'transparent\'">'
       + '<span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:215px;">'
       + '<b style="color:#94a3b8; margin-right:6px;">' + (idx + 1) + '.</b>'
-      + '<span style="color:#f8fafc; font-weight:500;">' + p.name + '</span>' + prefTag
+      + '<span style="color:#f8fafc; font-weight:500;">' + p.name + '</span>' + prefTag + timeTag
       + '</span>'
-      + '<b style="color:' + badgeColor + '; white-space:nowrap; margin-left:8px; font-size:15px;">' + (m === 'tempDiff' && p.rain > 0 ? '+' : '') + p.rain.toFixed(1) + ((m === 'temp' || m === 'tempDiff') ? '℃' : m === 'wind' ? 'm/s' : 'mm') + '</b>'
+      + '<b style="color:' + badgeColor + '; white-space:nowrap; margin-left:8px; font-size:15px;">' + valStr + '</b>'
       + '</div>';
   }).join('');
+
 
   window._top10Stations = top10;
   return top10;
@@ -1858,13 +1887,14 @@ function applyFilter() {
           // アメダス非表示
         } else if (useLocalBridge) {
           const bOrigin = getBridgeOrigin();
+          const needDailyFlag = (metric === 'maxTemp' || metric === 'minTemp') ? '1' : '0';
           const dayCache = {};
           const getPastHourMap = async function(d) {
             const adj = (d.getHours() === 0) ? new Date(d.getTime() - 3600000) : d;
             const hr = (d.getHours() === 0) ? 24 : d.getHours();
             const dStr = adj.getFullYear() + '-' + pad2(adj.getMonth() + 1) + '-' + pad2(adj.getDate());
             if (!dayCache[dStr]) {
-              const res = await fetch(bOrigin + S + 'jma_past_day?date=' + dStr).catch(function() { return null; });
+              const res = await fetch(bOrigin + S + 'jma_past_day?date=' + dStr + '&daily=' + needDailyFlag).catch(function() { return null; });
               if (!res || !res.ok) throw new Error('過去データ取得に失敗しました（サーバー応答エラー）');
               const js = await res.json();
               if (!js.ok) throw new Error(js.error || '過去データ取得エラー');
@@ -1918,12 +1948,34 @@ function applyFilter() {
           for (const [id, v] of Object.entries(table)) {
             const lon = v.lon.at(0) + v.lon.at(1) / 60;
             const lat = v.lat.at(0) + v.lat.at(1) / 60;
-            if (metric === 'temp') {
-              const tVal = pastMaps[0]?.[id]?.temp;
+            if (metric === 'snow') {
+              const sVal = pastMaps[0]?.[id]?.snow;
+              if (sVal !== null && sVal !== undefined && sVal > 0) {
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(sVal), lon, lat });
+              }
+                       } else if (metric === 'temp') {
+              const p0 = pastMaps[0]?.[id] || {};
+              const tVal = p0.temp;
               if (tVal !== null && tVal !== undefined) {
-                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(tVal * 10) / 10, lon, lat });
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(tVal * 10) / 10, dayMaxT: p0.maxTemp, dayMaxTime: p0.maxTempTime || '', dayMinT: p0.minTemp, dayMinTime: p0.minTempTime || '', lon, lat });
+              }
+            } else if (metric === 'maxTemp') {
+              const p0 = pastMaps[0]?.[id] || {};
+              const tVal = p0.maxTemp;
+              const tTime = p0.maxTempTime || '';
+              if (tVal !== null && tVal !== undefined) {
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(tVal * 10) / 10, extTime: tTime, dayMaxT: tVal, dayMaxTime: tTime, dayMinT: p0.minTemp, dayMinTime: p0.minTempTime || '', lon, lat });
+              }
+            } else if (metric === 'minTemp') {
+              const p0 = pastMaps[0]?.[id] || {};
+              const tVal = p0.minTemp;
+              const tTime = p0.minTempTime || '';
+              if (tVal !== null && tVal !== undefined) {
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(tVal * 10) / 10, extTime: tTime, dayMaxT: p0.maxTemp, dayMaxTime: p0.maxTempTime || '', dayMinT: tVal, dayMinTime: tTime, lon, lat });
               }
             } else if (metric === 'tempDiff') {
+
+
               const tNow = pastMaps[0]?.[id]?.temp;
               const tPrev = pastMaps[1]?.[id]?.temp;
               if (tNow !== null && tNow !== undefined && tPrev !== null && tPrev !== undefined) {
@@ -1973,24 +2025,125 @@ function applyFilter() {
             }
           }
 
-          const activePlan = (metric === 'tempDiff') ? [{ dt: targetDt, field: 'temp' }, { dt: new Date(targetDt.getTime() - 24 * 3600000), field: 'temp' }]
-            : (metric === 'rain') ? fetchPlan
-            : [{ dt: targetDt, field: metric }];
+          const fmtObsTime = function(tObj) {
+            if (!tObj) return '';
+            if (typeof tObj === 'string') return tObj;
+            if (tObj.hour !== undefined && tObj.minute !== undefined) {
+              return pad2(tObj.hour) + ':' + pad2(tObj.minute);
+            }
+            return '';
+          };
 
-          const maps = await Promise.all(activePlan.map(function(item) {
-            return fetch(BASE + 'data' + S + 'map' + S + fmtYmd(item.dt) + '.json').then(function(r) { return r.ok ? r.json() : {}; });
-          }));
-          if (myGen !== loadGen) return;
+          if (metric === 'maxTemp' || metric === 'minTemp') {
+            const endDt = new Date(targetDt.getFullYear(), targetDt.getMonth(), targetDt.getDate(), targetDt.getHours(), Math.floor(targetDt.getMinutes() / 10) * 10, 0);
+            const startDt = new Date(endDt.getTime() - 10 * 60000);
+            startDt.setHours(0, 10, 0, 0);
+            const ymd = startDt.getFullYear() + pad2(startDt.getMonth() + 1) + pad2(startDt.getDate());
+            const maxBlk = Math.floor(endDt.getHours() / 3) * 3;
+            const blkList = [];
+            for (let b = 0; b <= maxBlk; b += 3) blkList.push(pad2(b));
 
-          for (const [id, v] of Object.entries(table)) {
-            const lon = v.lon.at(0) + v.lon.at(1) / 60;
-            const lat = v.lat.at(0) + v.lat.at(1) / 60;
-            if (metric === 'temp') {
-              const tVal = maps[0]?.[id]?.temp?.at(0);
-              if (tVal !== null && tVal !== undefined) {
-                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(tVal * 10) / 10, lon, lat });
+            const entries = Object.entries(table).filter(function(e) {
+              return e[1].elems && e[1].elems[0] === '1';
+            });
+            let doneCnt = 0;
+            const totalCnt = entries.length;
+            const extMap = {};
+            const batchSize = 50;
+
+            for (let i = 0; i < totalCnt; i += batchSize) {
+              if (myGen !== loadGen) return;
+              const batch = entries.slice(i, i + batchSize);
+              await Promise.all(batch.map(async function(pair) {
+                const stId = pair[0];
+                const merged = {};
+                await Promise.all(blkList.map(async function(blk) {
+                  const u = BASE + 'data' + S + 'point' + S + stId + S + ymd + '_' + blk + '.json';
+                  try {
+                    const r = await fetch(u);
+                    if (r.ok) Object.assign(merged, await r.json());
+                  } catch (e) {}
+                }));
+                let dMax = null, dMaxTime = '', dMin = null, dMinTime = '';
+                for (let cur = new Date(startDt.getTime()); cur <= endDt; cur = new Date(cur.getTime() + 10 * 60000)) {
+                  const k = fmtYmd(cur);
+                  const tv = merged[k]?.temp?.at(0);
+                  if (tv !== null && tv !== undefined) {
+                    const tLabel = pad2(cur.getHours()) + ':' + pad2(cur.getMinutes());
+                    if (dMax === null || tv > dMax) { dMax = tv; dMaxTime = tLabel; }
+                    if (dMin === null || tv < dMin) { dMin = tv; dMinTime = tLabel; }
+                  }
+                }
+                const endRec = merged[fmtYmd(endDt)] || {};
+                const endMins = endDt.getHours() * 60 + endDt.getMinutes();
+                if (endRec.maxTemp?.at(0) !== null && endRec.maxTemp?.at(0) !== undefined && endRec.maxTempTime?.hour !== undefined) {
+                  const jstH = (endRec.maxTempTime.hour + 9) % 24;
+                  const jstM = endRec.maxTempTime.minute;
+                  const occMins = jstH * 60 + jstM;
+                  if (occMins >= 1 && occMins <= endMins) {
+                    dMax = endRec.maxTemp.at(0);
+                    dMaxTime = pad2(jstH) + ':' + pad2(jstM);
+                  }
+                }
+                if (endRec.minTemp?.at(0) !== null && endRec.minTemp?.at(0) !== undefined && endRec.minTempTime?.hour !== undefined) {
+                  const jstH = (endRec.minTempTime.hour + 9) % 24;
+                  const jstM = endRec.minTempTime.minute;
+                  const occMins = jstH * 60 + jstM;
+                  if (occMins >= 1 && occMins <= endMins) {
+                    dMin = endRec.minTemp.at(0);
+                    dMinTime = pad2(jstH) + ':' + pad2(jstM);
+                  }
+                }
+                if (dMax !== null || dMin !== null) {
+                  extMap[stId] = { dMax, dMaxTime, dMin, dMinTime };
+                }
+
+              }));
+              doneCnt += batch.length;
+              if (!isRecording) {
+                setLoading(true, '最高・最低気温データ取得中: ' + doneCnt + ' / ' + totalCnt + '地点');
               }
-            } else if (metric === 'tempDiff') {
+            }
+            if (myGen !== loadGen) return;
+
+            for (const [id, v] of entries) {
+              const ex = extMap[id];
+              if (!ex) continue;
+              const lon = v.lon.at(0) + v.lon.at(1) / 60;
+              const lat = v.lat.at(0) + v.lat.at(1) / 60;
+              if (metric === 'maxTemp' && ex.dMax !== null) {
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(ex.dMax * 10) / 10, extTime: ex.dMaxTime, dayMaxT: ex.dMax, dayMaxTime: ex.dMaxTime, dayMinT: ex.dMin, dayMinTime: ex.dMinTime, lon, lat });
+              } else if (metric === 'minTemp' && ex.dMin !== null) {
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(ex.dMin * 10) / 10, extTime: ex.dMinTime, dayMaxT: ex.dMax, dayMaxTime: ex.dMaxTime, dayMinT: ex.dMin, dayMinTime: ex.dMinTime, lon, lat });
+              }
+            }
+
+          } else {
+            const activePlan = (metric === 'tempDiff') ? [{ dt: targetDt, field: 'temp' }, { dt: new Date(targetDt.getTime() - 24 * 3600000), field: 'temp' }]
+              : (metric === 'rain') ? fetchPlan
+              : [{ dt: targetDt, field: metric }];
+
+            const maps = await Promise.all(activePlan.map(function(item) {
+              return fetch(BASE + 'data' + S + 'map' + S + fmtYmd(item.dt) + '.json').then(function(r) { return r.ok ? r.json() : {}; });
+            }));
+            if (myGen !== loadGen) return;
+
+            for (const [id, v] of Object.entries(table)) {
+              const lon = v.lon.at(0) + v.lon.at(1) / 60;
+              const lat = v.lat.at(0) + v.lat.at(1) / 60;
+              const rec0 = maps[0]?.[id] || {};
+
+              if (metric === 'snow') {
+                const sVal = rec0.snow?.at(0);
+                if (sVal !== null && sVal !== undefined && sVal > 0) {
+                  allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(sVal), lon, lat });
+                }
+              } else if (metric === 'temp') {
+                const tVal = rec0.temp?.at(0);
+                if (tVal !== null && tVal !== undefined) {
+                  allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(tVal * 10) / 10, lon, lat });
+                }
+              } else if (metric === 'tempDiff') {
               const tNow = maps[0]?.[id]?.temp?.at(0);
               const tPrev = maps[1]?.[id]?.temp?.at(0);
               if (tNow !== null && tNow !== undefined && tPrev !== null && tPrev !== undefined) {
@@ -2026,8 +2179,14 @@ function applyFilter() {
 
         if (metric === 'none') {
           window._baseBannerTitle = timeStr + 'の気象概況';
+        } else if (metric === 'snow') {
+          window._baseBannerTitle = timeStr + 'の積雪深（cm）';
         } else if (metric === 'temp') {
           window._baseBannerTitle = timeStr + 'の気温分布（℃）';
+        } else if (metric === 'maxTemp') {
+          window._baseBannerTitle = timeStr + 'までの当日最高気温（℃）';
+        } else if (metric === 'minTemp') {
+          window._baseBannerTitle = timeStr + 'までの当日最低気温（℃）';
         } else if (metric === 'tempDiff') {
           window._baseBannerTitle = timeStr + 'の気温偏差・前日比（℃）';
         } else if (metric === 'wind') {
@@ -2036,11 +2195,13 @@ function applyFilter() {
           const spanLabel = is10m ? '10分間降水量' : (spanHours + '時間積算降水量');
           window._baseBannerTitle = timeStr + 'までの' + spanLabel;
         }
+
         document.getElementById('banner-title').innerText = window._baseBannerTitle;
         el.innerText = (metric === 'none') ? 'アメダス非表示中' : ('観測地点: ' + allPts.length + 'ヶ所');
 
         applyFilter();
         if (!isRecording && myGen === loadGen) setLoading(false);
+        }
 
       } catch (e) {
         if (!isRecording && myGen === loadGen) setLoading(false);
@@ -2155,16 +2316,18 @@ async function openStationChart(station) {
   const cctx = chartCanvas.getContext('2d');
   const metric = getActiveMetric();
 
-  const chartMetric = (metric === 'tempDiff') ? 'temp' : metric;
+  const chartMetric = (metric === 'tempDiff' || metric === 'maxTemp' || metric === 'minTemp') ? 'temp' : metric;
   modal.style.display = 'block';
-  const metricLabel = chartMetric === 'temp' ? '気温推移（24時間）' : chartMetric === 'wind' ? '風向・風速推移' : '降水量推移';
+  const metricLabel = chartMetric === 'snow' ? '積雪深推移（24時間）' : chartMetric === 'temp' ? '気温推移（24時間）' : chartMetric === 'wind' ? '風向・風速推移' : '降水量推移';
   titleEl.innerText = station.name + ' の' + metricLabel;
   subEl.innerHTML = '<span style="display:inline-flex; align-items:center; gap:8px;"><span class="spinner"></span>時系列データを読み込み中...</span>';
    if (noteEl) {
-    noteEl.innerText = chartMetric === 'temp' ? '実線：直近24時間の気温（℃） / 点線：前日同刻の気温（℃）'
+    noteEl.innerText = chartMetric === 'snow' ? '棒・線：直近24時間の積雪深（cm）'
+      : chartMetric === 'temp' ? '実線：直近24時間の気温（℃） / 点線：前日同刻の気温（℃）'
       : chartMetric === 'wind' ? '線：風速（m/s） / 下部：各時刻の風向'
       : '棒：1時間降水量 / 線：積算降水量';
   }
+
 
 
   const S = String.fromCharCode(47);
@@ -2227,6 +2390,7 @@ async function openStationChart(station) {
         const prevRec = pastByKey[fmtBridge(dPrev)] || {};
 
         const rVal = rec.rain;
+        const sVal = rec.snow;
         const tVal = rec.temp;
         const prevTempVal = prevRec.temp;
         const wVal = rec.wind;
@@ -2235,7 +2399,9 @@ async function openStationChart(station) {
           metric: chartMetric,
           label: d.getDate() + '日 ' + pad2(d.getHours()) + '時',
           h1: (rVal !== null && rVal !== undefined) ? rVal : 0,
+          snow: (sVal !== null && sVal !== undefined) ? sVal : null,
           temp: (tVal !== null && tVal !== undefined) ? tVal : null,
+
           prevTemp: (prevTempVal !== null && prevTempVal !== undefined) ? prevTempVal : null,
           wind: (wVal !== null && wVal !== undefined) ? wVal : null,
           windDir: (dVal !== null && dVal !== undefined) ? dVal : 0,
@@ -2255,8 +2421,49 @@ async function openStationChart(station) {
         return fetch(u).then(function(r) { return r.ok ? r.json() : {}; }).catch(function() { return {}; });
       }));
       const merged = Object.assign({}, ...resList);
+      if (chartMetric === 'temp') {
+        const endJst = new Date(latestDt.getFullYear(), latestDt.getMonth(), latestDt.getDate(), latestDt.getHours(), Math.floor(latestDt.getMinutes() / 10) * 10, 0);
+        const startJst = new Date(endJst.getTime() - 10 * 60000);
+        startJst.setHours(0, 10, 0, 0);
+        let dMax = null, dMaxTime = '', dMin = null, dMinTime = '';
+        for (let cur = new Date(startJst.getTime()); cur <= endJst; cur = new Date(cur.getTime() + 10 * 60000)) {
+          const k = cur.getFullYear() + pad2(cur.getMonth() + 1) + pad2(cur.getDate()) + pad2(cur.getHours()) + pad2(cur.getMinutes()) + '00';
+          const tv = merged[k]?.temp?.at(0);
+          if (tv !== null && tv !== undefined) {
+            const tLabel = pad2(cur.getHours()) + ':' + pad2(cur.getMinutes());
+            if (dMax === null || tv > dMax) { dMax = tv; dMaxTime = tLabel; }
+            if (dMin === null || tv < dMin) { dMin = tv; dMinTime = tLabel; }
+          }
+        }
+        const endKey = endJst.getFullYear() + pad2(endJst.getMonth() + 1) + pad2(endJst.getDate()) + pad2(endJst.getHours()) + pad2(endJst.getMinutes()) + '00';
+        const endRec = merged[endKey] || {};
+        const endMins = endJst.getHours() * 60 + endJst.getMinutes();
+        if (endRec.maxTemp?.at(0) !== null && endRec.maxTemp?.at(0) !== undefined && endRec.maxTempTime?.hour !== undefined) {
+          const jstH = (endRec.maxTempTime.hour + 9) % 24;
+          const jstM = endRec.maxTempTime.minute;
+          const occMins = jstH * 60 + jstM;
+          if (occMins >= 1 && occMins <= endMins) {
+            dMax = endRec.maxTemp.at(0);
+            dMaxTime = pad2(jstH) + ':' + pad2(jstM);
+          }
+        }
+        if (endRec.minTemp?.at(0) !== null && endRec.minTemp?.at(0) !== undefined && endRec.minTempTime?.hour !== undefined) {
+          const jstH = (endRec.minTempTime.hour + 9) % 24;
+          const jstM = endRec.minTempTime.minute;
+          const occMins = jstH * 60 + jstM;
+          if (occMins >= 1 && occMins <= endMins) {
+            dMin = endRec.minTemp.at(0);
+            dMinTime = pad2(jstH) + ':' + pad2(jstM);
+          }
+        }
+        if (dMax !== null) { station.dayMaxT = dMax; station.dayMaxTime = dMaxTime; }
+        if (dMin !== null) { station.dayMinT = dMin; station.dayMinTime = dMinTime; }
+
+      }
 
       for (let h = hours - 1; h >= 0; h--) {
+
+
         const d = new Date(latestDt.getTime() - h * 3600000);
         const key = d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + pad2(d.getHours()) + '0000';
         const rec = merged[key] || {};
@@ -2264,7 +2471,8 @@ async function openStationChart(station) {
         const prevKey = dPrev.getFullYear() + pad2(dPrev.getMonth() + 1) + pad2(dPrev.getDate()) + pad2(dPrev.getHours()) + '0000';
         const prevTempVal = merged[prevKey]?.temp?.at(0);
 
-        const rVal = rec.precipitation1h?.at(0);
+           const rVal = rec.precipitation1h?.at(0);
+        const sVal = rec.snow?.at(0);
         const tVal = rec.temp?.at(0);
         const wVal = rec.wind?.at(0);
         const dVal = rec.windDirection?.at(0);
@@ -2272,6 +2480,7 @@ async function openStationChart(station) {
           metric: chartMetric,
           label: d.getDate() + '日 ' + pad2(d.getHours()) + '時',
           h1: (rVal !== null && rVal !== undefined) ? rVal : 0,
+          snow: (sVal !== null && sVal !== undefined) ? sVal : null,
           temp: (tVal !== null && tVal !== undefined) ? tVal : null,
           prevTemp: (prevTempVal !== null && prevTempVal !== undefined) ? prevTempVal : null,
           wind: (wVal !== null && wVal !== undefined) ? wVal : null,
@@ -2289,17 +2498,28 @@ async function openStationChart(station) {
     const endDay = latestDt.getDate();
     const endHour = String(latestDt.getHours()).padStart(2, '0');
     const titleKana = station.kana ? ' [' + station.kana + ']' : '';
-    const unitTitle = chartMetric === 'temp' ? '24時間気温推移' : chartMetric === 'wind' ? '24時間風向・風速推移' : (hours + '時間降水量');
+    const unitTitle = chartMetric === 'snow' ? '24時間積雪深推移' : chartMetric === 'temp' ? '24時間気温推移' : chartMetric === 'wind' ? '24時間風向・風速推移' : (hours + '時間降水量');
     titleEl.innerText = station.name + titleKana + '（' + endDay + '日' + endHour + '時までの' + unitTitle + '）';
 
     const locStr = await getFullAddress(stId, station.lat, station.lon);
     let summaryText = '';
-    if (chartMetric === 'temp') {
+    if (chartMetric === 'snow') {
+      const validS = series.map(s => s.snow).filter(v => v !== null);
+      const maxS = validS.length ? Math.max(...validS) : '-';
+      const curS = validS.length ? validS[validS.length - 1] : '-';
+      summaryText = '最新積雪深: ' + curS + ' cm / 24時間最大: ' + maxS + ' cm';
+    } else if (chartMetric === 'temp') {
       const validT = series.map(s => s.temp).filter(v => v !== null);
-      const maxT = validT.length ? Math.max(...validT).toFixed(1) : '-';
-      const minT = validT.length ? Math.min(...validT).toFixed(1) : '-';
-      summaryText = '24時間最高: ' + maxT + ' ℃ / 24時間最低: ' + minT + ' ℃';
+      const hrMax = validT.length ? Math.max(...validT).toFixed(1) : '-';
+      const hrMin = validT.length ? Math.min(...validT).toFixed(1) : '-';
+      const dMax = (station.dayMaxT !== null && station.dayMaxT !== undefined) ? Number(station.dayMaxT).toFixed(1) : hrMax;
+      const dMin = (station.dayMinT !== null && station.dayMinT !== undefined) ? Number(station.dayMinT).toFixed(1) : hrMin;
+      const maxTimeStr = station.dayMaxTime ? '（' + station.dayMaxTime + '）' : '';
+      const minTimeStr = station.dayMinTime ? '（' + station.dayMinTime + '）' : '';
+      summaryText = '当日最高: ' + dMax + ' ℃' + maxTimeStr + ' / 当日最低: ' + dMin + ' ℃' + minTimeStr;
     } else if (chartMetric === 'wind') {
+
+
       const validW = series.map(s => s.wind).filter(v => v !== null);
       const maxW = validW.length ? Math.max(...validW).toFixed(1) : '-';
       summaryText = '最大風速: ' + maxW + ' m/s';
@@ -2338,6 +2558,11 @@ function drawChart(ctx, w, h, series) {
     maxVal = Math.ceil((rawMax + 0.5) / stepDeg) * stepDeg;
     if (maxVal <= minVal) maxVal = minVal + stepDeg;
     gridSteps = Math.max(2, Math.round((maxVal - minVal) / stepDeg));
+    } else if (metric === 'snow') {
+    const vals = series.map(s => s.snow).filter(v => v !== null);
+    const peakS = vals.length ? Math.max(...vals) : 0;
+    maxVal = Math.max(10, Math.ceil(peakS / 10) * 10);
+    gridSteps = 5;
   } else if (metric === 'wind') {
     const vals = series.map(s => s.wind).filter(v => v !== null);
     const peakW = vals.length ? Math.max(...vals) : 0;
@@ -2352,7 +2577,8 @@ function drawChart(ctx, w, h, series) {
 
   ctx.strokeStyle = '#1e293b'; ctx.fillStyle = '#cbd5e1'; ctx.font = '24px sans-serif'; ctx.lineWidth = 2;
   ctx.textAlign = 'left';
-  const unitSuffix = metric === 'temp' ? '℃' : metric === 'wind' ? 'm/s' : 'mm';
+  const unitSuffix = metric === 'snow' ? 'cm' : metric === 'temp' ? '℃' : metric === 'wind' ? 'm/s' : 'mm';
+
   for (let i = 0; i <= gridSteps; i++) {
     const y = padT + (ch * i / gridSteps);
     const v = maxVal - (maxVal - minVal) * (i / gridSteps);
@@ -2371,7 +2597,26 @@ function drawChart(ctx, w, h, series) {
     ctx.restore();
   }
 
-  if (metric === 'rain') {
+  if (metric === 'snow') {
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+    series.forEach((s, i) => {
+      if (s.snow === null || s.snow === undefined) return;
+      const bh = (s.snow / maxVal) * ch;
+      const x = padL + i * stepX + 2;
+      ctx.fillRect(x, padT + ch - bh, Math.max(2, stepX - 4), bh);
+    });
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    let startedS = false;
+    series.forEach((s, i) => {
+      if (s.snow === null || s.snow === undefined) { startedS = false; return; }
+      const x = padL + (i + 0.5) * stepX;
+      const y = padT + ch - (s.snow / maxVal) * ch;
+      if (!startedS) { ctx.moveTo(x, y); startedS = true; }
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  } else if (metric === 'rain') {
     ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
     series.forEach((s, i) => {
       const bh = (s.h1 / maxVal) * ch;
@@ -2388,6 +2633,7 @@ function drawChart(ctx, w, h, series) {
     });
     ctx.stroke();
   } else {
+
     if (metric === 'temp') {
       ctx.save();
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.72)';
@@ -2519,10 +2765,9 @@ function renderExportScene(tctx) {
     }
     drawIsobarLayer();
 
-          // 4. 観測所ドット＆グラフ描画（降水量=2D/3D切替、気温・風向風速=2D・標高による位置ズレなし）
-    // 4. 観測所ドット＆グラフ描画（降水量=2D/3D切替、気温・風向風速=2D・標高ズレなし）
+    // 4. 観測所ドット＆グラフ描画（降水量・積雪深=2D/3D切替、気温・風向風速=2D・標高ズレなし）
     const expMetric = getActiveMetric();
-    const isFlat = (expMetric !== 'rain') || document.getElementById('flatBars')?.checked;
+    const isFlat = (expMetric !== 'rain' && expMetric !== 'snow') || document.getElementById('flatBars')?.checked;
     if (table && expMetric !== 'none') {
       tctx.fillStyle = '#475569';
       for (const v of Object.values(table)) {
@@ -2535,10 +2780,12 @@ function renderExportScene(tctx) {
     const currentBars = pts.map(p => {
       const b = proj(p.lon, p.lat, 0, 0);
 
-      const hMm = (!isFlat && p.rain > 0) ? p.rain + 8 : 0;
+      const scaledVal = (expMetric === 'snow') ? p.rain * 1.3 : p.rain;
+      const hMm = (!isFlat && scaledVal > 0) ? scaledVal + 8 : 0;
       const t = isFlat ? b : proj(p.lon, p.lat, hMm, 0);
       return { ...p, b, t };
     }).sort((a, b) => a.b.d - b.b.d);
+
 
 
 
@@ -3049,9 +3296,13 @@ if (chartEl) {
       cctx.fillRect(bx, 55, boxW, boxH);
       cctx.strokeStyle = '#38bdf8'; cctx.lineWidth = 2; cctx.strokeRect(bx, 55, boxW, boxH);
 
-      cctx.fillStyle = '#ffffff'; cctx.font = 'bold 22px sans-serif';
+           cctx.fillStyle = '#ffffff'; cctx.font = 'bold 22px sans-serif';
       cctx.fillText(item.label, bx + 16, 87);
-      if (mType === 'temp') {
+      if (mType === 'snow') {
+        cctx.fillStyle = '#38bdf8';
+        cctx.fillText('積雪深: ' + (item.snow !== null ? item.snow + ' cm' : '欠測'), bx + 16, 123);
+      } else if (mType === 'temp') {
+
         const diffStr = (item.temp !== null && item.prevTemp !== null)
           ? '（前日差 ' + ((item.temp - item.prevTemp) > 0 ? '+' : '') + (item.temp - item.prevTemp).toFixed(1) + '℃）'
           : '';
@@ -3083,7 +3334,11 @@ function saveChartCsv() {
   if (!currentChartSeries.length) return;
   const mType = currentChartSeries[0]?.metric || getActiveMetric();
   let rows;
-  if (mType === 'temp') {
+  if (mType === 'snow') {
+    rows = [['日時', '積雪深(cm)']];
+    for (const s of currentChartSeries) rows.push([s.label, s.snow !== null ? s.snow : '']);
+  } else if (mType === 'temp') {
+
     rows = [['日時', '気温(℃)', '前日同刻気温(℃)', '前日差(℃)']];
     for (const s of currentChartSeries) {
       const diff = (s.temp !== null && s.prevTemp !== null) ? (s.temp - s.prevTemp).toFixed(1) : '';
@@ -3246,13 +3501,16 @@ function saveChartCsv() {
       const minSel = document.getElementById('minRainSel');
       const filterRow = minSel?.parentElement;
       if (filterRow) filterRow.style.display = (m === 'none') ? 'none' : 'flex';
-      if (minSel) {
-        if (m === 'temp') {
+           if (minSel) {
+        if (m === 'snow') {
+          minSel.innerHTML = '<option value="0" selected>すべて</option><option value="1">1cm以上</option><option value="10">10cm以上</option><option value="20">20cm以上</option><option value="50">50cm以上</option><option value="100">100cm以上</option><option value="150">150cm以上</option><option value="200">200cm以上</option><option value="300">300cm以上</option>';
+        } else if (m === 'temp' || m === 'maxTemp' || m === 'minTemp') {
           if (isWinterSeason()) {
             minSel.innerHTML = '<option value="-99" selected>すべて</option><option value="-10">-10℃以上</option><option value="-5">-5℃以上</option><option value="0">0℃以上</option><option value="5">5℃以上</option><option value="10">10℃以上</option><option value="15">15℃以上</option><option value="20">20℃以上</option><option value="25">25℃以上(夏日)</option>';
           } else {
             minSel.innerHTML = '<option value="-99" selected>すべて</option><option value="15">15℃以上</option><option value="20">20℃以上</option><option value="25">25℃以上(夏日)</option><option value="30">30℃以上(真夏日)</option><option value="35">35℃以上(猛暑日)</option><option value="40">40℃以上</option>';
           }
+
               } else if (m === 'tempDiff') {
           minSel.innerHTML = '<option value="-99" selected>すべて</option><option value="2">+2℃以上</option><option value="4">+4℃以上</option><option value="6">+6℃以上</option><option value="le-2">-2℃以下(冷え込み)</option><option value="le-4">-4℃以下</option><option value="le-6">-6℃以下</option>';
         } else if (m === 'wind') {

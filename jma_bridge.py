@@ -9,9 +9,11 @@ JMA_HOST = "https:" + S + S + "www.data.jma.go.jp"
 AMEDAS_HOST = "https:" + S + S + "www.jma.go.jp"
 META_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jma_station_meta.json")
 CACHE = {}
+DAILY_MONTH_CACHE = {}
 PDF_CACHE = {}
 PROGRESS = {"done": 0, "total": 0, "date": ""}
 ST_META = None
+
 
 WIND_MAP = {
     "静穏": 0, "北北東": 1, "北東": 2, "東北東": 3, "東": 4, "東南東": 5,
@@ -88,9 +90,49 @@ def load_station_meta():
     return ST_META
 
 def fetch_one_station(args):
-    aid, info, y, m, d = args
+    aid, info, y, m, d, need_daily = args
     path = "stats" + S + "etrn" + S + "view" + S + "hourly_" + info["type"] + "1.php"
     url = f"{JMA_HOST}{S}{path}?prec_no={info['prec']}&block_no={info['block']}&year={y}&month={m}&day={d}&view="
+    empty_ext = {"maxTemp": None, "maxTempTime": "", "minTemp": None, "minTempTime": ""}
+    m_key = f"{aid}_{y}_{m:02d}"
+
+    if need_daily and m_key not in DAILY_MONTH_CACHE:
+        d_path = "stats" + S + "etrn" + S + "view" + S + "daily_" + info["type"] + "1.php"
+        d_url = f"{JMA_HOST}{S}{d_path}?prec_no={info['prec']}&block_no={info['block']}&year={y}&month={m}&day=&view="
+        month_map = {}
+        try:
+            d_req = urllib.request.Request(d_url, headers={"User-Agent": "Mozilla/5.0"})
+            d_html = urllib.request.urlopen(d_req, timeout=12).read().decode("utf-8", errors="ignore")
+            for tr in re.findall(r'<tr class="mtx"[^>]*>(.*?)</tr>', d_html, re.S):
+                tds = [re.sub(r'<[^>]+>', '', td).strip() for td in re.findall(r'<td[^>]*>(.*?)</td>', tr, re.S)]
+                if tds and tds[0].isdigit():
+                    day_num = int(tds[0])
+                    def d_f(idx):
+                        if idx >= len(tds):
+                            return None
+                        v = re.sub(r'[^\d.\-]', '', tds[idx])
+                        try:
+                            return float(v)
+                        except Exception:
+                            return None
+                    def d_t(idx):
+                        if idx >= len(tds):
+                            return ""
+                        m_t = re.search(r'(\d{1,2}:\d{2})', tds[idx])
+                        return m_t.group(1) if m_t else ""
+                    if info["type"] == "s":
+                        month_map[day_num] = {"maxTemp": d_f(11), "maxTempTime": d_t(12), "minTemp": d_f(13), "minTempTime": d_t(14)}
+                    else:
+                        month_map[day_num] = {"maxTemp": d_f(7), "maxTempTime": d_t(8), "minTemp": d_f(9), "minTempTime": d_t(10)}
+            if len(DAILY_MONTH_CACHE) > 8000:
+                DAILY_MONTH_CACHE.clear()
+            DAILY_MONTH_CACHE[m_key] = month_map
+        except Exception:
+            pass
+
+    daily_ext = DAILY_MONTH_CACHE.get(m_key, {}).get(d, empty_ext)
+
+
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         html = urllib.request.urlopen(req, timeout=12).read().decode("utf-8", errors="ignore")
@@ -110,35 +152,90 @@ def fetch_one_station(args):
                 except Exception:
                     return None
             if info["type"] == "s":
-                rain, temp, wind, wdir = to_f(3), to_f(4), to_f(8), (tds[9] if len(tds) > 9 else "")
+                rain, temp, wind, wdir, snow = to_f(3), to_f(4), to_f(8), (tds[9] if len(tds) > 9 else ""), to_f(12)
             else:
-                rain, temp, wind, wdir = to_f(1), to_f(2), to_f(5), (tds[6] if len(tds) > 6 else "")
+                rain, temp, wind, wdir, snow = to_f(1), to_f(2), to_f(5), (tds[6] if len(tds) > 6 else ""), to_f(10)
             hourly[hr] = {
                 "rain": rain if rain is not None else 0.0,
                 "temp": temp,
                 "wind": wind,
-                "wdir": WIND_MAP.get(wdir.replace(")", "").replace("]", ""), 0)
+                "wdir": WIND_MAP.get(wdir.replace(")", "").replace("]", ""), 0),
+                "snow": snow
             }
-        return aid, hourly
+        return aid, (hourly, daily_ext)
     except Exception:
-        return aid, {}
-def get_day_data(date_str):
-    if date_str in CACHE:
-        return CACHE[date_str]
+        return aid, ({}, daily_ext)
+
+
+def get_day_data(date_str, need_daily=False):
+    cached = CACHE.get(date_str)
+    if cached is not None and (not need_daily or cached.get("_has_daily")):
+        return cached
     y, m, d = map(int, date_str.split("-"))
     tbl, meta = load_station_meta()
-    tasks = [(aid, meta[aid], y, m, d) for aid in tbl if aid in meta]
+    tasks = [(aid, meta[aid], y, m, d, need_daily) for aid in tbl if aid in meta]
     PROGRESS["date"] = date_str
     PROGRESS["done"] = 0
     PROGRESS["total"] = len(tasks)
-    print(f"[{date_str}] 気象庁過去データ取得開始（全{len(tasks)}地点）...")
+    print(f"[{date_str}] 気象庁過去データ取得開始（全{len(tasks)}地点, daily={need_daily}）...")
+    def time_to_mins(t_str):
+        if not t_str or ":" not in t_str:
+            return None
+        try:
+            hh, mm = map(int, t_str.split(":"))
+            return hh * 60 + mm
+        except Exception:
+            return None
+
     day_result = {h: {} for h in range(1, 25)}
     with ThreadPoolExecutor(max_workers=12) as ex:
-        for aid, hourly in ex.map(fetch_one_station, tasks):
+        for aid, res_pair in ex.map(fetch_one_station, tasks):
             PROGRESS["done"] += 1
-            for hr, vals in hourly.items():
-                if hr in day_result:
-                    day_result[hr][aid] = vals
+            hourly, daily_ext = res_pair
+            d_max_t = daily_ext.get("maxTemp")
+            d_max_s = daily_ext.get("maxTempTime", "")
+            d_max_m = time_to_mins(d_max_s)
+            d_min_t = daily_ext.get("minTemp")
+            d_min_s = daily_ext.get("minTempTime", "")
+            d_min_m = time_to_mins(d_min_s)
+
+            cur_max = None
+            cur_max_s = ""
+            cur_min = None
+            cur_min_s = ""
+
+            for hr in range(1, 25):
+                vals = hourly.get(hr)
+                if not vals:
+                    continue
+                t = vals.get("temp")
+                if t is not None:
+                    h_label = f"{hr:02d}:00"
+                    if cur_max is None or t > cur_max:
+                        cur_max = t
+                        cur_max_s = h_label
+                    if cur_min is None or t < cur_min:
+                        cur_min = t
+                        cur_min_s = h_label
+
+                limit_m = hr * 60
+                if d_max_t is not None and d_max_m is not None and d_max_m <= limit_m:
+                    use_max, use_max_s = d_max_t, d_max_s
+                else:
+                    use_max, use_max_s = cur_max, cur_max_s
+
+                if d_min_t is not None and d_min_m is not None and d_min_m <= limit_m:
+                    use_min, use_min_s = d_min_t, d_min_s
+                else:
+                    use_min, use_min_s = cur_min, cur_min_s
+
+                rec = dict(vals)
+                rec["maxTemp"] = use_max
+                rec["maxTempTime"] = use_max_s
+                rec["minTemp"] = use_min
+                rec["minTempTime"] = use_min_s
+                day_result[hr][aid] = rec
+    day_result["_has_daily"] = need_daily
     if len(CACHE) > 15:
         CACHE.clear()
     CACHE[date_str] = day_result
@@ -224,8 +321,9 @@ class Handler(BaseHTTPRequestHandler):
         elif parsed.path == S + "jma_past_day":
             qs = parse_qs(parsed.query)
             q_date = qs.get("date", [""])[0]
+            need_daily = (qs.get("daily", ["0"])[0] == "1")
             try:
-                day_map = get_day_data(q_date)
+                day_map = get_day_data(q_date, need_daily=need_daily)
                 body = json.dumps({"ok": True, "days": day_map}, ensure_ascii=False).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
