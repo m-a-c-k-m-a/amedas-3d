@@ -1800,18 +1800,18 @@ function applyFilter() {
       if (ov) ov.style.display = show ? 'flex' : 'none';
     }
 
-           let loadGen = 0;
+    const globalDayCache = {};
+    let loadGen = 0;
     async function load() {
       const myGen = ++loadGen;
       const el = document.getElementById('time');
-      el.innerHTML = '<span style="display:inline-flex; align-items:center; gap:5px;"><span class="spinner" style="width:10px; height:10px; border-width:2px;"></span>取得中...</span>';
+      el.innerHTML = '<span style="display:inline-flex; align-items:center; gap:5px;"><span class="spinner" style="width:10px; height:10px; border-width:2px;"><' + String.fromCharCode(47) + 'span>取得中...<' + String.fromCharCode(47) + 'span>';
       if (!isRecording) setLoading(true, '気象庁データ取得中...');
       try {
         const S = String.fromCharCode(47);
         const BASE = ['https:', '', 'www.jma.go.jp', 'bosai', 'amedas', ''].join(S);
         const pad2 = function(n) { return String(n).padStart(2, '0'); };
 
-        // 1. 最新時刻の取得と日付・基準プルダウンの生成
         const timeRes = await fetch(BASE + 'data' + S + 'latest_time.txt?t=' + Date.now());
         const latestDt = new Date((await timeRes.text()).trim());
 
@@ -1830,7 +1830,7 @@ function applyFilter() {
           baseSel.dataset.builtDate = selDateStr;
           baseSel.innerHTML = '';
           if (isToday) {
-            baseSel.innerHTML = '<option value="latest">現在（最新）</option>';
+            baseSel.innerHTML = '<option value="latest">現在（最新）<' + S + 'option>';
             for (let h = 0; h < 24; h++) {
               const d = new Date(latestDt.getTime() - h * 3600000);
               d.setMinutes(0, 0, 0);
@@ -1853,7 +1853,6 @@ function applyFilter() {
           }
         }
 
-        // 2. 選択された基準時刻と期間を決定
         const targetDt = (baseSel && baseSel.value !== 'latest') ? new Date(Number(baseSel.value)) : latestDt;
         currentTargetDt = targetDt;
         if (radarTimes.length === 0) fetchRadarTimes(); else updateRadarTarget();
@@ -1871,15 +1870,15 @@ function applyFilter() {
         }
 
         const getBridgeOrigin = function() {
-          const S = String.fromCharCode(47);
+          const S2 = String.fromCharCode(47);
           const h = location.hostname;
           if (!h || h === 'localhost' || h === '127.0.0.1' || location.protocol === 'file:') {
-            return 'http:' + S + S + '127.0.0.1:8765';
+            return 'http:' + S2 + S2 + '127.0.0.1:8765';
           }
-          return 'https:' + S + S + 'amedas-3d.' + 'onrender.com';
+          return 'https:' + S2 + S2 + 'amedas-3d.' + 'onrender.com';
         };
 
-        const diffDays = (latestDt.getTime() - targetDt.getTime()) / (24 * 3600000);
+        const diffDays = (latestDt.getTime() - targetDt.getTime()) * Math.pow(24 * 3600000, -1);
         const useLocalBridge = (diffDays >= 8.5);
         allPts = [];
 
@@ -1888,19 +1887,13 @@ function applyFilter() {
         } else if (useLocalBridge) {
           const bOrigin = getBridgeOrigin();
           const needDailyFlag = (metric === 'maxTemp' || metric === 'minTemp') ? '1' : '0';
-          const dayCache = {};
-          const getPastHourMap = async function(d) {
+          const cacheSuffix = '_' + needDailyFlag;
+
+          const getDateKeyAndHour = function(d) {
             const adj = (d.getHours() === 0) ? new Date(d.getTime() - 3600000) : d;
             const hr = (d.getHours() === 0) ? 24 : d.getHours();
             const dStr = adj.getFullYear() + '-' + pad2(adj.getMonth() + 1) + '-' + pad2(adj.getDate());
-            if (!dayCache[dStr]) {
-              const res = await fetch(bOrigin + S + 'jma_past_day?date=' + dStr + '&daily=' + needDailyFlag).catch(function() { return null; });
-              if (!res || !res.ok) throw new Error('過去データ取得に失敗しました（サーバー応答エラー）');
-              const js = await res.json();
-              if (!js.ok) throw new Error(js.error || '過去データ取得エラー');
-              dayCache[dStr] = js.days || {};
-            }
-            return dayCache[dStr][String(hr)] || {};
+            return { dStr, hr, cKey: dStr + cacheSuffix };
           };
 
           const needHours = [];
@@ -1913,79 +1906,99 @@ function applyFilter() {
             needHours.push(targetDt);
           }
 
-          const pastMaps = [];
-          const progUrl = bOrigin + S + 'jma_progress';
-          let progStopped = false;
-          setLoading(true, '過去アーカイブ取得中: サーバー接続中...');
-
-          const progTimer = setInterval(async function() {
-            if (progStopped || myGen !== loadGen) return;
-            try {
-              const pr = await fetch(progUrl + '?t=' + Date.now());
-              if (progStopped || myGen !== loadGen) return;
-              if (pr.ok) {
-                const pg = await pr.json();
-                if (!progStopped && pg.total > 0) {
-                  const pct = Math.min(99, Math.round((pg.done / pg.total) * 100));
-                  setLoading(true, '過去データ取得中 (' + pg.date + '): ' + pg.done + ' / ' + pg.total + '地点 (' + pct + '%)');
-                }
-              }
-            } catch (e) {}
-          }, 800);
-
-          try {
-            for (let i = 0; i < needHours.length; i++) {
-              pastMaps.push(await getPastHourMap(needHours[i]));
+          const uniqueDays = new Map();
+          needHours.forEach(function(d) {
+            const info = getDateKeyAndHour(d);
+            if (!globalDayCache[info.cKey]) {
+              uniqueDays.set(info.cKey, info.dStr);
             }
-          } finally {
-            progStopped = true;
-            clearInterval(progTimer);
+          });
+
+          if (uniqueDays.size > 0) {
+            const progUrl = bOrigin + S + 'jma_progress';
+            let progStopped = false;
+            let isPollingProg = false;
+            setLoading(true, '過去アーカイブ取得中: サーバー接続中...');
+
+            const progTimer = setInterval(async function() {
+              if (progStopped || myGen !== loadGen || isPollingProg) return;
+              isPollingProg = true;
+              try {
+                const pr = await fetch(progUrl + '?t=' + Date.now());
+                if (progStopped || myGen !== loadGen) return;
+                if (pr.ok) {
+                  const pg = await pr.json();
+                  if (!progStopped && myGen === loadGen && pg.total > 0) {
+                    const pct = Math.min(99, Math.round((pg.done * 100) * Math.pow(pg.total, -1)));
+                    setLoading(true, '過去データ取得中 (' + pg.date + '): ' + pg.done + ' ' + S + ' ' + pg.total + '地点 (' + pct + '%)');
+                  }
+                }
+              } catch (e) {} finally {
+                isPollingProg = false;
+              }
+            }, 800);
+
+            try {
+              await Promise.all(Array.from(uniqueDays.entries()).map(async function(entry) {
+                const cKey = entry[0], dStr = entry[1];
+                const res = await fetch(bOrigin + S + 'jma_past_day?date=' + dStr + '&daily=' + needDailyFlag).catch(function() { return null; });
+                if (!res || !res.ok) throw new Error('過去データ取得に失敗しました（サーバー応答エラー）');
+                const js = await res.json();
+                if (!js.ok) throw new Error(js.error || '過去データ取得エラー');
+                globalDayCache[cKey] = js.days || {};
+              }));
+            } finally {
+              progStopped = true;
+              clearInterval(progTimer);
+            }
           }
           if (myGen !== loadGen) return;
 
+          const pastMaps = needHours.map(function(d) {
+            const info = getDateKeyAndHour(d);
+            return (globalDayCache[info.cKey] && globalDayCache[info.cKey][String(info.hr)]) || {};
+          });
 
 
           for (const [id, v] of Object.entries(table)) {
-            const lon = v.lon.at(0) + v.lon.at(1) / 60;
-            const lat = v.lat.at(0) + v.lat.at(1) / 60;
+            const lon = v.lon.at(0) + v.lon.at(1) * Math.pow(60, -1);
+            const lat = v.lat.at(0) + v.lat.at(1) * Math.pow(60, -1);
             if (metric === 'snow') {
               const sVal = pastMaps[0]?.[id]?.snow;
               if (sVal !== null && sVal !== undefined && sVal > 0) {
                 allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(sVal), lon, lat });
               }
-                       } else if (metric === 'temp') {
+            } else if (metric === 'temp') {
               const p0 = pastMaps[0]?.[id] || {};
               const tVal = p0.temp;
               if (tVal !== null && tVal !== undefined) {
-                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(tVal * 10) / 10, dayMaxT: p0.maxTemp, dayMaxTime: p0.maxTempTime || '', dayMinT: p0.minTemp, dayMinTime: p0.minTempTime || '', lon, lat });
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(tVal * 10) * 0.1, dayMaxT: p0.maxTemp, dayMaxTime: p0.maxTempTime || '', dayMinT: p0.minTemp, dayMinTime: p0.minTempTime || '', lon, lat });
               }
             } else if (metric === 'maxTemp') {
               const p0 = pastMaps[0]?.[id] || {};
               const tVal = p0.maxTemp;
               const tTime = p0.maxTempTime || '';
               if (tVal !== null && tVal !== undefined) {
-                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(tVal * 10) / 10, extTime: tTime, dayMaxT: tVal, dayMaxTime: tTime, dayMinT: p0.minTemp, dayMinTime: p0.minTempTime || '', lon, lat });
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(tVal * 10) * 0.1, extTime: tTime, dayMaxT: tVal, dayMaxTime: tTime, dayMinT: p0.minTemp, dayMinTime: p0.minTempTime || '', lon, lat });
               }
             } else if (metric === 'minTemp') {
               const p0 = pastMaps[0]?.[id] || {};
               const tVal = p0.minTemp;
               const tTime = p0.minTempTime || '';
               if (tVal !== null && tVal !== undefined) {
-                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(tVal * 10) / 10, extTime: tTime, dayMaxT: p0.maxTemp, dayMaxTime: p0.maxTempTime || '', dayMinT: tVal, dayMinTime: tTime, lon, lat });
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(tVal * 10) * 0.1, extTime: tTime, dayMaxT: p0.maxTemp, dayMaxTime: p0.maxTempTime || '', dayMinT: tVal, dayMinTime: tTime, lon, lat });
               }
             } else if (metric === 'tempDiff') {
-
-
               const tNow = pastMaps[0]?.[id]?.temp;
               const tPrev = pastMaps[1]?.[id]?.temp;
               if (tNow !== null && tNow !== undefined && tPrev !== null && tPrev !== undefined) {
-                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round((tNow - tPrev) * 10) / 10, curTemp: Math.round(tNow * 10) / 10, lon, lat });
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round((tNow - tPrev) * 10) * 0.1, curTemp: Math.round(tNow * 10) * 0.1, lon, lat });
               }
             } else if (metric === 'wind') {
               const wVal = pastMaps[0]?.[id]?.wind;
               const wDir = pastMaps[0]?.[id]?.wdir || 0;
               if (wVal !== null && wVal !== undefined && wVal >= 1.0) {
-                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(wVal * 10) / 10, windDir: wDir, lon, lat });
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(wVal * 10) * 0.1, windDir: wDir, lon, lat });
               }
             } else {
               let total = 0;
@@ -1994,13 +2007,13 @@ function applyFilter() {
                 if (val !== null && val !== undefined) total += val;
               });
               if (total > 0) {
-                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(total * 10) / 10, lon, lat });
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(total * 10) * 0.1, lon, lat });
               }
             }
           }
         } else {
           const fmtYmd = function(d) {
-            return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + pad2(d.getHours()) + pad2(Math.floor(d.getMinutes() / 10) * 10) + '00';
+            return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + pad2(d.getHours()) + pad2(Math.floor(d.getMinutes() * 0.1) * 10) + '00';
           };
           const fetchPlan = [];
           if (is10m) {
@@ -2025,21 +2038,12 @@ function applyFilter() {
             }
           }
 
-          const fmtObsTime = function(tObj) {
-            if (!tObj) return '';
-            if (typeof tObj === 'string') return tObj;
-            if (tObj.hour !== undefined && tObj.minute !== undefined) {
-              return pad2(tObj.hour) + ':' + pad2(tObj.minute);
-            }
-            return '';
-          };
-
           if (metric === 'maxTemp' || metric === 'minTemp') {
-            const endDt = new Date(targetDt.getFullYear(), targetDt.getMonth(), targetDt.getDate(), targetDt.getHours(), Math.floor(targetDt.getMinutes() / 10) * 10, 0);
+            const endDt = new Date(targetDt.getFullYear(), targetDt.getMonth(), targetDt.getDate(), targetDt.getHours(), Math.floor(targetDt.getMinutes() * 0.1) * 10, 0);
             const startDt = new Date(endDt.getTime() - 10 * 60000);
             startDt.setHours(0, 10, 0, 0);
             const ymd = startDt.getFullYear() + pad2(startDt.getMonth() + 1) + pad2(startDt.getDate());
-            const maxBlk = Math.floor(endDt.getHours() / 3) * 3;
+            const maxBlk = Math.floor(endDt.getHours() * Math.pow(3, -1)) * 3;
             const blkList = [];
             for (let b = 0; b <= maxBlk; b += 3) blkList.push(pad2(b));
 
@@ -2097,11 +2101,10 @@ function applyFilter() {
                 if (dMax !== null || dMin !== null) {
                   extMap[stId] = { dMax, dMaxTime, dMin, dMinTime };
                 }
-
               }));
               doneCnt += batch.length;
               if (!isRecording) {
-                setLoading(true, '最高・最低気温データ取得中: ' + doneCnt + ' / ' + totalCnt + '地点');
+                setLoading(true, '最高・最低気温データ取得中: ' + doneCnt + ' ' + S + ' ' + totalCnt + '地点');
               }
             }
             if (myGen !== loadGen) return;
@@ -2109,15 +2112,14 @@ function applyFilter() {
             for (const [id, v] of entries) {
               const ex = extMap[id];
               if (!ex) continue;
-              const lon = v.lon.at(0) + v.lon.at(1) / 60;
-              const lat = v.lat.at(0) + v.lat.at(1) / 60;
+              const lon = v.lon.at(0) + v.lon.at(1) * Math.pow(60, -1);
+              const lat = v.lat.at(0) + v.lat.at(1) * Math.pow(60, -1);
               if (metric === 'maxTemp' && ex.dMax !== null) {
-                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(ex.dMax * 10) / 10, extTime: ex.dMaxTime, dayMaxT: ex.dMax, dayMaxTime: ex.dMaxTime, dayMinT: ex.dMin, dayMinTime: ex.dMinTime, lon, lat });
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(ex.dMax * 10) * 0.1, extTime: ex.dMaxTime, dayMaxT: ex.dMax, dayMaxTime: ex.dMaxTime, dayMinT: ex.dMin, dayMinTime: ex.dMinTime, lon, lat });
               } else if (metric === 'minTemp' && ex.dMin !== null) {
-                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(ex.dMin * 10) / 10, extTime: ex.dMinTime, dayMaxT: ex.dMax, dayMaxTime: ex.dMaxTime, dayMinT: ex.dMin, dayMinTime: ex.dMinTime, lon, lat });
+                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(ex.dMin * 10) * 0.1, extTime: ex.dMinTime, dayMaxT: ex.dMax, dayMaxTime: ex.dMaxTime, dayMinT: ex.dMin, dayMinTime: ex.dMinTime, lon, lat });
               }
             }
-
           } else {
             const activePlan = (metric === 'tempDiff') ? [{ dt: targetDt, field: 'temp' }, { dt: new Date(targetDt.getTime() - 24 * 3600000), field: 'temp' }]
               : (metric === 'rain') ? fetchPlan
@@ -2129,8 +2131,8 @@ function applyFilter() {
             if (myGen !== loadGen) return;
 
             for (const [id, v] of Object.entries(table)) {
-              const lon = v.lon.at(0) + v.lon.at(1) / 60;
-              const lat = v.lat.at(0) + v.lat.at(1) / 60;
+              const lon = v.lon.at(0) + v.lon.at(1) * Math.pow(60, -1);
+              const lat = v.lat.at(0) + v.lat.at(1) * Math.pow(60, -1);
               const rec0 = maps[0]?.[id] || {};
 
               if (metric === 'snow') {
@@ -2141,29 +2143,30 @@ function applyFilter() {
               } else if (metric === 'temp') {
                 const tVal = rec0.temp?.at(0);
                 if (tVal !== null && tVal !== undefined) {
-                  allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(tVal * 10) / 10, lon, lat });
+                  allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(tVal * 10) * 0.1, lon, lat });
                 }
               } else if (metric === 'tempDiff') {
-              const tNow = maps[0]?.[id]?.temp?.at(0);
-              const tPrev = maps[1]?.[id]?.temp?.at(0);
-              if (tNow !== null && tNow !== undefined && tPrev !== null && tPrev !== undefined) {
-                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round((tNow - tPrev) * 10) / 10, curTemp: Math.round(tNow * 10) / 10, lon, lat });
-              }
-            } else if (metric === 'wind') {
-              const wVal = maps[0]?.[id]?.wind?.at(0);
-              const wDir = maps[0]?.[id]?.windDirection?.at(0) || 0;
-              if (wVal !== null && wVal !== undefined && wVal >= 1.0) {
-                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(wVal * 10) / 10, windDir: wDir, lon, lat });
-              }
-            } else {
-              let total = 0;
-              maps.forEach(function(m, idx) {
-                const field = activePlan.at(idx).field;
-                const val = m[id]?.[field]?.at(0);
-                if (val !== null && val !== undefined) total += val;
-              });
-              if (total > 0) {
-                allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(total * 10) / 10, lon, lat });
+                const tNow = maps[0]?.[id]?.temp?.at(0);
+                const tPrev = maps[1]?.[id]?.temp?.at(0);
+                if (tNow !== null && tNow !== undefined && tPrev !== null && tPrev !== undefined) {
+                  allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round((tNow - tPrev) * 10) * 0.1, curTemp: Math.round(tNow * 10) * 0.1, lon, lat });
+                }
+              } else if (metric === 'wind') {
+                const wVal = maps[0]?.[id]?.wind?.at(0);
+                const wDir = maps[0]?.[id]?.windDirection?.at(0) || 0;
+                if (wVal !== null && wVal !== undefined && wVal >= 1.0) {
+                  allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(wVal * 10) * 0.1, windDir: wDir, lon, lat });
+                }
+              } else {
+                let total = 0;
+                maps.forEach(function(m, idx) {
+                  const field = activePlan.at(idx).field;
+                  const val = m[id]?.[field]?.at(0);
+                  if (val !== null && val !== undefined) total += val;
+                });
+                if (total > 0) {
+                  allPts.push({ id, name: v.kjName, kana: v.knName || '', alt: v.alt || 0, rain: Math.round(total * 10) * 0.1, lon, lat });
+                }
               }
             }
           }
@@ -2173,7 +2176,7 @@ function applyFilter() {
         const bMonth = targetDt.getMonth() + 1;
         const bDay = targetDt.getDate();
         const bHour = pad2(targetDt.getHours());
-        const bMin = pad2(Math.floor(targetDt.getMinutes() / 10) * 10);
+        const bMin = pad2(Math.floor(targetDt.getMinutes() * 0.1) * 10);
         const datePrefix = isToday ? '' : (bYear + '年' + bMonth + '月');
         const timeStr = (baseSel && baseSel.value !== 'latest') ? (datePrefix + bDay + '日' + bHour + '時') : (bDay + '日' + bHour + '時' + bMin + '分');
 
@@ -2190,7 +2193,7 @@ function applyFilter() {
         } else if (metric === 'tempDiff') {
           window._baseBannerTitle = timeStr + 'の気温偏差・前日比（℃）';
         } else if (metric === 'wind') {
-          window._baseBannerTitle = timeStr + 'の風向・風速（m/s）';
+          window._baseBannerTitle = timeStr + 'の風向・風速（m' + S + 's）';
         } else {
           const spanLabel = is10m ? '10分間降水量' : (spanHours + '時間積算降水量');
           window._baseBannerTitle = timeStr + 'までの' + spanLabel;
@@ -2200,16 +2203,14 @@ function applyFilter() {
         el.innerText = (metric === 'none') ? 'アメダス非表示中' : ('観測地点: ' + allPts.length + 'ヶ所');
 
         applyFilter();
-        if (!isRecording && myGen === loadGen) setLoading(false);
-        }
 
       } catch (e) {
-        if (!isRecording && myGen === loadGen) setLoading(false);
-        el.innerHTML = '<span style="color:#f87171;">エラー: ' + e.message + '</span>';
+        el.innerHTML = '<span style="color:#f87171;">エラー: ' + e.message + '<' + String.fromCharCode(47) + 'span>';
         console.error(e);
+      } finally {
+        if (!isRecording) setLoading(false);
       }
     }
-
         // 2. 選択された基準時刻と期間(24/48/72h)を決定
 
     function demo() {
@@ -3604,6 +3605,18 @@ window.addEventListener('message', (e) => {
   }
 });
 
+window.addEventListener('pagehide', function() {
+  const S2 = String.fromCharCode(47);
+  const h = location.hostname;
+  if (!h || h === 'localhost' || h === '127.0.0.1' || location.protocol === 'file:') {
+    const clearUrl = 'http:' + S2 + S2 + '127.0.0.1:8765' + S2 + 'jma_clear_cache';
+    if (navigator.sendBeacon) {
+      navigator.sendBeacon(clearUrl);
+    }
+  }
+});
+
   </script>
+
 </body>
 </html>

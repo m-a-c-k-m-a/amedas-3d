@@ -1,14 +1,48 @@
-import json, os, re, urllib.request
+import json, os, re, ssl, threading, urllib.request
+from http.client import HTTPSConnection
 from datetime import datetime, timedelta
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 from concurrent.futures import ThreadPoolExecutor
 
 S = chr(47)
-JMA_HOST = "https:" + S + S + "www.data.jma.go.jp"
+JMA_DOMAIN = "www.data.jma.go.jp"
+JMA_HOST = "https:" + S + S + JMA_DOMAIN
 AMEDAS_HOST = "https:" + S + S + "www.jma.go.jp"
-META_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jma_station_meta.json")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+META_FILE = os.path.join(BASE_DIR, "jma_station_meta.json")
+CACHE_DIR = os.path.join(BASE_DIR, "jma_cache")
+os.makedirs(CACHE_DIR, exist_ok=True)
 CACHE = {}
+DAILY_MONTH_CACHE = {}
+PDF_CACHE = {}
+PROGRESS = {"done": 0, "total": 0, "date": ""}
+ST_META = None
+_TLS_LOCAL = threading.local()
+_SSL_CTX = ssl.create_default_context()
+
+def fast_jma_get(path_and_query, timeout=10):
+    conn = getattr(_TLS_LOCAL, "conn", None)
+    for _ in range(2):
+        try:
+            if conn is None:
+                conn = HTTPSConnection(JMA_DOMAIN, timeout=timeout, context=_SSL_CTX)
+                _TLS_LOCAL.conn = conn
+            conn.request("GET", path_and_query, headers={"User-Agent": "Mozilla/5.0", "Connection": "keep-alive"})
+            resp = conn.getresponse()
+            raw = resp.read()
+            if resp.status == 200:
+                return raw.decode("utf-8", errors="ignore")
+            return ""
+        except Exception:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            conn = None
+            _TLS_LOCAL.conn = None
+    return ""
+
 DAILY_MONTH_CACHE = {}
 PDF_CACHE = {}
 PROGRESS = {"done": 0, "total": 0, "date": ""}
@@ -91,20 +125,17 @@ def load_station_meta():
 
 def fetch_one_station(args):
     aid, info, y, m, d, need_daily = args
-    path = "stats" + S + "etrn" + S + "view" + S + "hourly_" + info["type"] + "1.php"
-    url = f"{JMA_HOST}{S}{path}?prec_no={info['prec']}&block_no={info['block']}&year={y}&month={m}&day={d}&view="
+    rel_url = f"{S}stats{S}etrn{S}view{S}hourly_{info['type']}1.php?prec_no={info['prec']}&block_no={info['block']}&year={y}&month={m}&day={d}&view="
     empty_ext = {"maxTemp": None, "maxTempTime": "", "minTemp": None, "minTempTime": ""}
     m_key = f"{aid}_{y}_{m:02d}"
 
     if need_daily and m_key not in DAILY_MONTH_CACHE:
-        d_path = "stats" + S + "etrn" + S + "view" + S + "daily_" + info["type"] + "1.php"
-        d_url = f"{JMA_HOST}{S}{d_path}?prec_no={info['prec']}&block_no={info['block']}&year={y}&month={m}&day=&view="
+        d_rel = f"{S}stats{S}etrn{S}view{S}daily_{info['type']}1.php?prec_no={info['prec']}&block_no={info['block']}&year={y}&month={m}&day=&view="
         month_map = {}
-        try:
-            d_req = urllib.request.Request(d_url, headers={"User-Agent": "Mozilla/5.0"})
-            d_html = urllib.request.urlopen(d_req, timeout=12).read().decode("utf-8", errors="ignore")
-            for tr in re.findall(r'<tr class="mtx"[^>]*>(.*?)</tr>', d_html, re.S):
-                tds = [re.sub(r'<[^>]+>', '', td).strip() for td in re.findall(r'<td[^>]*>(.*?)</td>', tr, re.S)]
+        d_html = fast_jma_get(d_rel, timeout=10)
+        if d_html:
+            for tr in re.findall(r'<tr class="mtx"[^>]*>(.*?)<' + chr(47) + 'tr>', d_html, re.S):
+                tds = [re.sub(r'<[^>]+>', '', td).strip() for td in re.findall(r'<td[^>]*>(.*?)<' + chr(47) + 'td>', tr, re.S)]
                 if tds and tds[0].isdigit():
                     day_num = int(tds[0])
                     def d_f(idx):
@@ -127,19 +158,17 @@ def fetch_one_station(args):
             if len(DAILY_MONTH_CACHE) > 8000:
                 DAILY_MONTH_CACHE.clear()
             DAILY_MONTH_CACHE[m_key] = month_map
-        except Exception:
-            pass
 
     daily_ext = DAILY_MONTH_CACHE.get(m_key, {}).get(d, empty_ext)
 
-
+    html = fast_jma_get(rel_url, timeout=10)
+    if not html:
+        return aid, ({}, daily_ext)
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        html = urllib.request.urlopen(req, timeout=12).read().decode("utf-8", errors="ignore")
-        rows = re.findall(r'<tr class="mtx"[^>]*>(.*?)</tr>', html, re.S)
+        rows = re.findall(r'<tr class="mtx"[^>]*>(.*?)<' + chr(47) + 'tr>', html, re.S)
         hourly = {}
         for tr in rows:
-            tds = [re.sub(r'<[^>]+>', '', td).strip() for td in re.findall(r'<td[^>]*>(.*?)</td>', tr, re.S)]
+            tds = [re.sub(r'<[^>]+>', '', td).strip() for td in re.findall(r'<td[^>]*>(.*?)<' + chr(47) + 'td>', tr, re.S)]
             if not tds or not tds[0].isdigit():
                 continue
             hr = int(tds[0])
@@ -166,11 +195,24 @@ def fetch_one_station(args):
     except Exception:
         return aid, ({}, daily_ext)
 
-
 def get_day_data(date_str, need_daily=False):
     cached = CACHE.get(date_str)
     if cached is not None and (not need_daily or cached.get("_has_daily")):
         return cached
+
+    cache_file = os.path.join(CACHE_DIR, f"{date_str}.json")
+    if os.path.exists(cache_file):
+        try:
+            with open(cache_file, "r", encoding="utf-8") as f:
+                disk_data = json.load(f)
+            if not need_daily or disk_data.get("_has_daily"):
+                fixed = {int(k) if k.isdigit() else k: v for k, v in disk_data.items()}
+                CACHE[date_str] = fixed
+                print(f"[{date_str}] ローカルキャッシュから即座に読込完了！")
+                return fixed
+        except Exception:
+            pass
+
     y, m, d = map(int, date_str.split("-"))
     tbl, meta = load_station_meta()
     tasks = [(aid, meta[aid], y, m, d, need_daily) for aid in tbl if aid in meta]
@@ -178,6 +220,7 @@ def get_day_data(date_str, need_daily=False):
     PROGRESS["done"] = 0
     PROGRESS["total"] = len(tasks)
     print(f"[{date_str}] 気象庁過去データ取得開始（全{len(tasks)}地点, daily={need_daily}）...")
+
     def time_to_mins(t_str):
         if not t_str or ":" not in t_str:
             return None
@@ -188,7 +231,7 @@ def get_day_data(date_str, need_daily=False):
             return None
 
     day_result = {h: {} for h in range(1, 25)}
-    with ThreadPoolExecutor(max_workers=12) as ex:
+    with ThreadPoolExecutor(max_workers=28) as ex:
         for aid, res_pair in ex.map(fetch_one_station, tasks):
             PROGRESS["done"] += 1
             hourly, daily_ext = res_pair
@@ -236,13 +279,19 @@ def get_day_data(date_str, need_daily=False):
                 rec["minTempTime"] = use_min_s
                 day_result[hr][aid] = rec
     day_result["_has_daily"] = need_daily
-    if len(CACHE) > 15:
+    if len(CACHE) > 20:
         CACHE.clear()
     CACHE[date_str] = day_result
+    try:
+        with open(cache_file, "w", encoding="utf-8") as f:
+            json.dump(day_result, f, ensure_ascii=False)
+    except Exception:
+        pass
     PROGRESS["done"] = 0
     PROGRESS["total"] = 0
     print(f"[{date_str}] 取得完了！")
     return day_result
+
 
 
 def fetch_short_forecast_pdf(dt_str):
@@ -326,10 +375,12 @@ class Handler(BaseHTTPRequestHandler):
                 day_map = get_day_data(q_date, need_daily=need_daily)
                 body = json.dumps({"ok": True, "days": day_map}, ensure_ascii=False).encode("utf-8")
                 self.send_response(200)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Type", "application" + chr(47) + "json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.end_headers()
                 self.wfile.write(body)
+                self.wfile.flush()
             except Exception as e:
                 self.send_response(500)
                 self.send_header("Access-Control-Allow-Origin", "*")
@@ -364,8 +415,34 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
 
+    def do_OPTIONS(self):
+        self.send_response(200)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.end_headers()
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        if parsed.path == S + "jma_clear_cache":
+            CACHE.clear()
+            DAILY_MONTH_CACHE.clear()
+            try:
+                for fn in os.listdir(CACHE_DIR):
+                    if fn.endswith(".json"):
+                        os.remove(os.path.join(CACHE_DIR, fn))
+                print("ページ終了に伴いローカルキャッシュを自動削除しました")
+            except Exception:
+                pass
+            self.send_response(200)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+        else:
+            self.send_response(404)
+            self.end_headers()
+
     def log_message(self, format, *args):
         pass
+
 
 if __name__ == "__main__":
     load_station_meta()
