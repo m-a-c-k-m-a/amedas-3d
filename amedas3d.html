@@ -1938,16 +1938,32 @@ function applyFilter() {
               }
             }, 800);
 
+            const fetchPastDaySafe = async function(url) {
+              for (let attempt = 0; attempt < 2; attempt++) {
+                const ctrl = new AbortController();
+                const tid = setTimeout(function() { ctrl.abort(); }, 32000);
+                try {
+                  const r = await fetch(url, { signal: ctrl.signal });
+                  clearTimeout(tid);
+                  if (r && r.ok) return await r.json();
+                } catch (err) {
+                  clearTimeout(tid);
+                }
+              }
+              return null;
+            };
+
             try {
               await Promise.all(Array.from(uniqueDays.entries()).map(async function(entry) {
                 const cKey = entry[0], dStr = entry[1];
-                const res = await fetch(bOrigin + S + 'jma_past_day?date=' + dStr + '&daily=' + needDailyFlag).catch(function() { return null; });
-                if (!res || !res.ok) throw new Error('過去データ取得に失敗しました（サーバー応答エラー）');
-                const js = await res.json();
+                const url = bOrigin + S + 'jma_past_day?date=' + dStr + '&daily=' + needDailyFlag;
+                const js = await fetchPastDaySafe(url);
+                if (!js) throw new Error('過去データ取得に失敗しました（サーバー応答タイムアウト）');
                 if (!js.ok) throw new Error(js.error || '過去データ取得エラー');
                 globalDayCache[cKey] = js.days || {};
               }));
             } finally {
+
               progStopped = true;
               clearInterval(progTimer);
             }

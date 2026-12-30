@@ -1,4 +1,4 @@
-import json, os, re, ssl, threading, urllib.request
+import gzip, json, os, re, ssl, threading, urllib.request
 from http.client import HTTPSConnection
 from datetime import datetime, timedelta
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -231,7 +231,8 @@ def get_day_data(date_str, need_daily=False):
             return None
 
     day_result = {h: {} for h in range(1, 25)}
-    with ThreadPoolExecutor(max_workers=28) as ex:
+    workers = 20 if os.environ.get("RENDER") else 28
+    with ThreadPoolExecutor(max_workers=workers) as ex:
         for aid, res_pair in ex.map(fetch_one_station, tasks):
             PROGRESS["done"] += 1
             hourly, daily_ext = res_pair
@@ -272,11 +273,15 @@ def get_day_data(date_str, need_daily=False):
                 else:
                     use_min, use_min_s = cur_min, cur_min_s
 
-                rec = dict(vals)
-                rec["maxTemp"] = use_max
-                rec["maxTempTime"] = use_max_s
-                rec["minTemp"] = use_min
-                rec["minTempTime"] = use_min_s
+                rec = {k: v for k, v in vals.items() if v is not None}
+                if use_max is not None:
+                    rec["maxTemp"] = use_max
+                    if use_max_s:
+                        rec["maxTempTime"] = use_max_s
+                if use_min is not None:
+                    rec["minTemp"] = use_min
+                    if use_min_s:
+                        rec["minTempTime"] = use_min_s
                 day_result[hr][aid] = rec
     day_result["_has_daily"] = need_daily
     if len(CACHE) > 20:
@@ -334,7 +339,9 @@ def fetch_short_forecast_pdf(dt_str):
     return None, "PDF not found"
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP" + chr(47) + "1.1"
     def do_GET(self):
+
         parsed = urlparse(self.path)
         if parsed.path == S:
             self.send_response(200)
@@ -373,14 +380,19 @@ class Handler(BaseHTTPRequestHandler):
             need_daily = (qs.get("daily", ["0"])[0] == "1")
             try:
                 day_map = get_day_data(q_date, need_daily=need_daily)
-                body = json.dumps({"ok": True, "days": day_map}, ensure_ascii=False).encode("utf-8")
+                raw_bytes = json.dumps({"ok": True, "days": day_map}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                use_gzip = "gzip" in self.headers.get("Accept-Encoding", "")
+                body = gzip.compress(raw_bytes, compresslevel=6) if use_gzip else raw_bytes
                 self.send_response(200)
                 self.send_header("Content-Type", "application" + chr(47) + "json; charset=utf-8")
+                if use_gzip:
+                    self.send_header("Content-Encoding", "gzip")
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.end_headers()
                 self.wfile.write(body)
                 self.wfile.flush()
+
             except Exception as e:
                 self.send_response(500)
                 self.send_header("Access-Control-Allow-Origin", "*")
